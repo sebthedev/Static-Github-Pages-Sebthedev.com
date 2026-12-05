@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#26100b" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Motherload" />
+  <title>Motherload — Mars Mining Pod</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="game-canvas" aria-label="Motherload Mars mining viewport"></canvas>
+
+    <!-- Top Compact Retro-Industrial HUD -->
+    <header id="hud-top">
+      <div class="hud-row hud-primary">
+        <div class="hud-stat cash-stat">
+          <span class="hud-label">CASH</span>
+          <span id="hud-cash" class="hud-value">$100</span>
+        </div>
+        <div class="hud-stat depth-stat">
+          <span class="hud-label">DEPTH</span>
+          <span id="hud-depth" class="hud-value">SURFACE</span>
+        </div>
+        <div class="hud-stat score-stat">
+          <span class="hud-label">SCORE</span>
+          <span id="hud-score" class="hud-value">0</span>
+        </div>
+        <button id="hud-cargo-btn" class="hud-pill" title="Cargo Bay (I)">
+          <span class="hud-label">CARGO</span>
+          <span id="hud-cargo-text" class="hud-value">0/7</span>
+        </button>
+        <button id="hud-menu-btn" class="hud-icon-btn" aria-label="Settings and Menu">⚙</button>
+      </div>
+
+      <div class="hud-row hud-meters">
+        <div class="meter-box">
+          <span class="meter-tag fuel-tag">FUEL</span>
+          <div class="meter-track">
+            <div id="bar-fuel-fill" class="meter-fill fuel" style="width:100%"></div>
+          </div>
+          <span id="bar-fuel-val" class="meter-num">10.0/10L</span>
+        </div>
+        <div class="meter-box">
+          <span class="meter-tag hull-tag">HULL</span>
+          <div class="meter-track">
+            <div id="bar-hull-fill" class="meter-fill hull" style="width:100%"></div>
+          </div>
+          <span id="bar-hull-val" class="meter-num">10/10</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Emergency Fuel Empty Alert -->
+    <div id="fuel-alert" class="fuel-alert hidden">
+      <span id="fuel-alert-text">FUEL EMPTY!</span>
+      <button id="fuel-alert-btn" class="fuel-alert-btn hidden">USE RESERVE FUEL</button>
+    </div>
+
+    <!-- Contextual Surface Building Trigger -->
+    <div id="building-prompt" class="building-prompt hidden">
+      <button id="building-prompt-btn" class="building-prompt-btn">OPEN STATION</button>
+    </div>
+
+    <!-- Mobile Touch Controls Layer -->
+    <div id="touch-controls">
+      <!-- Left: Virtual Thumbstick (default) or 4-Way D-Pad -->
+      <div class="control-left">
+        <div id="stick-zone" class="stick-zone" aria-label="Movement Joystick">
+          <div class="stick-ring">
+            <span class="dir-arrow up">▲</span>
+            <span class="dir-arrow down">▼</span>
+            <span class="dir-arrow left">◀</span>
+            <span class="dir-arrow right">▶</span>
+          </div>
+          <div id="stick-nub" class="stick-nub"></div>
+        </div>
+
+        <div id="dpad-zone" class="dpad-zone hidden" aria-label="Directional Pad">
+          <button class="dpad-btn up" data-dpad="up" aria-label="Up">▲</button>
+          <button class="dpad-btn left" data-dpad="left" aria-label="Left">◀</button>
+          <button class="dpad-btn right" data-dpad="right" aria-label="Right">▶</button>
+          <button class="dpad-btn down" data-dpad="down" aria-label="Down">▼</button>
+        </div>
+      </div>
+
+      <!-- Right: Consumable Quick Bar + Dedicated Thruster Button -->
+      <div class="control-right">
+        <div id="consumable-bar" class="consumable-bar"></div>
+        <button id="btn-thrust" class="thrust-btn" aria-label="Fly Thruster">
+          <span class="thrust-icon">▲</span>
+          <span class="thrust-text">FLY</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Surface Station / Cargo / Settings Modal -->
+    <div id="modal-backdrop" class="modal-backdrop hidden">
+      <div class="modal-sheet" role="dialog" aria-modal="true">
+        <div class="modal-header">
+          <div>
+            <h2 id="modal-title">Station</h2>
+            <div id="modal-subtitle" class="modal-subtitle"></div>
+          </div>
+          <button id="modal-close" class="modal-close" aria-label="Close">✕</button>
+        </div>
+        <div id="modal-body" class="modal-body"></div>
+      </div>
+    </div>
+
+    <!-- Incoming Radio Transmission Overlay -->
+    <div id="transmission-overlay" class="overlay-screen hidden">
+      <div id="transmission-card" class="transmission-card">
+        <div class="tx-banner">* * TRANSMISSION RECEIVED * *</div>
+        <div id="transmission-sender" class="tx-sender">'Mr. Natas'</div>
+        <div id="transmission-bonus" class="tx-bonus hidden"></div>
+        <p id="transmission-text" class="tx-text"></p>
+        <div class="tx-banner dim">* * TRANSMISSION TERMINATED * *</div>
+        <button id="transmission-dismiss" class="shop-btn primary full-span">ACKNOWLEDGE</button>
+      </div>
+    </div>
+
+    <!-- Title Screen Overlay -->
+    <div id="title-screen" class="overlay-screen title-screen">
+      <div class="title-card">
+        <div class="title-badge">MARS MINING CORPORATION</div>
+        <h1 class="game-title">MOTHERLOAD</h1>
+        <p class="title-sub">Classic Martian Drilling Simulation • Offline PWA</p>
+        <div class="title-actions">
+          <button id="btn-continue" class="shop-btn primary full-span hidden">CONTINUE EXPEDITION</button>
+          <button id="btn-new-game" class="shop-btn accent full-span">START NEW GAME</button>
+          <button id="btn-install-pwa" class="shop-btn full-span hidden">INSTALL APP TO PHONE</button>
+        </div>
+        <div class="title-tips">
+          Dig <strong>Down, Left, or Right</strong> (never up). Haul minerals to the surface, upgrade your rig, watch your fuel, and discover what lies beneath 7,200 ft.
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over Overlay -->
+    <div id="gameover-overlay" class="overlay-screen hidden">
+      <div class="title-card gameover-card">
+        <div class="title-badge danger">POD DESTROYED</div>
+        <h2 class="gameover-title">SIGNAL LOST</h2>
+        <p id="gameover-reason" class="gameover-reason"></p>
+        <div id="gameover-stats" class="gameover-stats"></div>
+        <div class="title-actions">
+          <button id="btn-reload-save" class="shop-btn primary full-span">LOAD LAST SURFACE SAVE</button>
+          <button id="btn-restart-new" class="shop-btn danger full-span">START NEW GAME</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

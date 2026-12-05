@@ -1,0 +1,32 @@
+{
+  "name": "Motherload: Mars Mining PWA",
+  "short_name": "Motherload",
+  "description": "Classic Martian mining pod adventure — dig deep, sell minerals, upgrade your rig, and uncover what lurks beneath Mars.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#1a0b08",
+  "theme_color": "#26100b",
+  "categories": ["games", "arcade", "simulation"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
