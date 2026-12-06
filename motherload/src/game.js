@@ -110,6 +110,10 @@ export class MotherloadGame {
       vx: 0,
       vy: 0,
       onGround: true,
+      groundedTime: 0.25,
+      drillIntentDir: null,
+      drillIntentTimer: 0,
+      drillChainDir: null,
       facing: 1, // 1 right, -1 left
       drillAngle: 'down', // 'down' | 'left' | 'right'
       thrusting: false,
@@ -525,27 +529,63 @@ export class MotherloadGame {
     }
     p.y = nextY;
 
-    // ---- Initiate Drilling (Only Down, or Left/Right while grounded) ----
-    if (p.onGround && hasFuel) {
-      const centerCol = Math.floor(p.x / TILE_SIZE);
-      const centerRow = Math.floor(p.y / TILE_SIZE);
+    // ---- Track secure grounding (prevents accidental drilling while flying/landing) ----
+    const centerCol = Math.floor(p.x / TILE_SIZE);
+    const centerRow = Math.floor(p.y / TILE_SIZE);
+    const floorRow = Math.floor((p.y + POD_HALF_H + 2) / TILE_SIZE);
+    const centerSupported = floorRow >= 0 && isSolidTile(this.world.get(centerCol, floorRow));
 
-      if (downInput && !thrustInput) {
-        const targetRow = centerRow + 1;
-        if (targetRow >= 0 && targetRow < WORLD_ROWS) {
-          const targetTile = this.world.get(centerCol, targetRow);
-          if (isSolidTile(targetTile)) {
-            this._tryStartDrill(centerCol, targetRow, 'down');
-          }
+    if (p.onGround && !thrustInput && centerSupported && prevVy <= 35) {
+      p.groundedTime += dt;
+    } else {
+      p.groundedTime = 0;
+      if (thrustInput || !p.onGround) {
+        p.drillIntentDir = null;
+        p.drillIntentTimer = 0;
+        if (thrustInput || prevVy > 110) {
+          p.drillChainDir = null;
         }
-      } else if (hitSideTile && Math.abs(horizInput) > 0.35 && !thrustInput) {
+      }
+    }
+
+    // ---- Initiate Drilling (Only when securely grounded + intentional direction hold) ----
+    const securelyGrounded = p.onGround && !thrustInput && centerSupported && hasFuel;
+    let desiredDrill = null;
+
+    if (securelyGrounded) {
+      if (downInput && Math.abs(horizInput) < 0.45 && Math.abs(p.vx) < 45) {
+        const targetRow = floorRow;
+        if (targetRow >= 0 && targetRow < WORLD_ROWS && isSolidTile(this.world.get(centerCol, targetRow))) {
+          desiredDrill = { col: centerCol, row: targetRow, dir: 'down' };
+        }
+      } else if (hitSideTile && Math.abs(horizInput) > 0.55) {
         const targetRow = centerRow;
-        if (targetRow >= 0 && targetRow < WORLD_ROWS) {
-          const targetTile = this.world.get(hitSideTile.col, targetRow);
-          if (isSolidTile(targetTile)) {
-            this._tryStartDrill(hitSideTile.col, targetRow, hitSideTile.dir > 0 ? 'right' : 'left');
-          }
+        if (targetRow >= 0 && targetRow < WORLD_ROWS && isSolidTile(this.world.get(hitSideTile.col, targetRow))) {
+          desiredDrill = { col: hitSideTile.col, row: targetRow, dir: hitSideTile.dir > 0 ? 'right' : 'left' };
         }
+      }
+    }
+
+    if (desiredDrill) {
+      const isChaining = p.drillChainDir === desiredDrill.dir && p.groundedTime >= 0.02;
+      if (isChaining) {
+        this._tryStartDrill(desiredDrill.col, desiredDrill.row, desiredDrill.dir);
+      } else if (p.groundedTime >= 0.14) {
+        if (p.drillIntentDir === desiredDrill.dir) {
+          p.drillIntentTimer += dt;
+        } else {
+          p.drillIntentDir = desiredDrill.dir;
+          p.drillIntentTimer = dt;
+        }
+        if (p.drillIntentTimer >= 0.12) {
+          this._tryStartDrill(desiredDrill.col, desiredDrill.row, desiredDrill.dir);
+        }
+      }
+    } else {
+      p.drillIntentDir = null;
+      p.drillIntentTimer = 0;
+      if (!downInput && Math.abs(horizInput) < 0.35) {
+        p.drillChainDir = null;
       }
     }
   }
@@ -576,6 +616,9 @@ export class MotherloadGame {
     const duration = Math.max(0.11, (FEET_PER_TILE / drillFtSec) * hardness * 0.92);
 
     this.player.drillAngle = dir;
+    this.player.drillIntentDir = null;
+    this.player.drillIntentTimer = 0;
+    this.player.drillChainDir = dir;
     this.player.vx = 0;
     this.player.vy = 0;
     this.player.thrusting = false;
@@ -624,7 +667,16 @@ export class MotherloadGame {
 
     if (d.progress >= 1) {
       p.x = d.targetX;
-      p.y = d.targetY;
+      const belowSolid = d.row + 1 < WORLD_ROWS && isSolidTile(this.world.get(d.col, d.row + 1));
+      if (belowSolid) {
+        p.y = (d.row + 1) * TILE_SIZE - POD_HALF_H - 0.01;
+        p.onGround = true;
+      } else {
+        p.y = d.targetY;
+        p.onGround = false;
+        p.groundedTime = 0;
+        p.drillChainDir = null;
+      }
       const tile = this.world.get(d.col, d.row);
       this.world.set(d.col, d.row, TILE.EMPTY);
       p.drilling = null;

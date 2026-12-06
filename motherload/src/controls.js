@@ -11,7 +11,6 @@ export class InputController {
       y: 0,
       up: false,
       down: false,
-      thrustBtn: false,
       dpad: { left: false, right: false, up: false, down: false },
     };
     this.stickPointerId = null;
@@ -91,9 +90,11 @@ export class InputController {
 
         const normX = nx / this.stickMaxRadius;
         const normY = ny / this.stickMaxRadius;
-        this.touch.x = Math.abs(normX) > 0.2 ? normX : 0;
-        this.touch.up = normY < -0.35;
-        this.touch.down = normY > 0.42 && Math.abs(normX) < 0.72;
+        // Require intentional downward push within a tight vertical cone so steering/landing never triggers accidental digging
+        const isIntentionalDown = normY > 0.65 && Math.abs(normX) < 0.45;
+        this.touch.down = isIntentionalDown;
+        this.touch.up = normY < -0.32;
+        this.touch.x = !isIntentionalDown && Math.abs(normX) > 0.22 ? normX : 0;
       };
 
       const releaseStick = () => {
@@ -154,24 +155,6 @@ export class InputController {
       btn.addEventListener('pointercancel', () => setDir(false));
       btn.addEventListener('lostpointercapture', () => setDir(false));
     });
-
-    // Dedicated Thrust / Fly Button
-    const thrustBtn = document.getElementById('btn-thrust');
-    if (thrustBtn) {
-      const setThrust = (on) => {
-        this.touch.thrustBtn = on;
-        thrustBtn.classList.toggle('pressed', on);
-      };
-      thrustBtn.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        this.sound.unlock();
-        thrustBtn.setPointerCapture(e.pointerId);
-        setThrust(true);
-      });
-      thrustBtn.addEventListener('pointerup', () => setThrust(false));
-      thrustBtn.addEventListener('pointercancel', () => setThrust(false));
-      thrustBtn.addEventListener('lostpointercapture', () => setThrust(false));
-    }
   }
 
   resetTouch() {
@@ -179,7 +162,6 @@ export class InputController {
     this.touch.x = 0;
     this.touch.up = false;
     this.touch.down = false;
-    this.touch.thrustBtn = false;
     this.touch.dpad = { left: false, right: false, up: false, down: false };
     const nub = document.getElementById('stick-nub');
     if (nub) nub.style.transform = 'translate(0px, 0px)';
@@ -198,7 +180,7 @@ export class InputController {
     if (keyRight || this.touch.dpad.right) x += 1;
     if (x === 0) x = this.touch.x;
 
-    const up = keyUp || this.touch.up || this.touch.dpad.up || this.touch.thrustBtn;
+    const up = keyUp || this.touch.up || this.touch.dpad.up;
     const down = keyDown || this.touch.down || this.touch.dpad.down;
 
     return {

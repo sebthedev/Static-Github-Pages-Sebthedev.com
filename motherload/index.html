@@ -70,8 +70,13 @@
 
     <!-- Mobile Touch Controls Layer -->
     <div id="touch-controls">
-      <!-- Left: Virtual Thumbstick (default) or 4-Way D-Pad -->
+      <!-- Left: Consumable Quick Bar -->
       <div class="control-left">
+        <div id="consumable-bar" class="consumable-bar"></div>
+      </div>
+
+      <!-- Right: Single All-Direction Thumbstick (default) or 4-Way D-Pad -->
+      <div class="control-right">
         <div id="stick-zone" class="stick-zone" aria-label="Movement Joystick">
           <div class="stick-ring">
             <span class="dir-arrow up">▲</span>
@@ -88,15 +93,6 @@
           <button class="dpad-btn right" data-dpad="right" aria-label="Right">▶</button>
           <button class="dpad-btn down" data-dpad="down" aria-label="Down">▼</button>
         </div>
-      </div>
-
-      <!-- Right: Consumable Quick Bar + Dedicated Thruster Button -->
-      <div class="control-right">
-        <div id="consumable-bar" class="consumable-bar"></div>
-        <button id="btn-thrust" class="thrust-btn" aria-label="Fly Thruster">
-          <span class="thrust-icon">▲</span>
-          <span class="thrust-text">FLY</span>
-        </button>
       </div>
     </div>
 

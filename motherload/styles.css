@@ -390,11 +390,11 @@ body {
 .dpad-btn.left { left: 0; top: 48px; }
 .dpad-btn.right { right: 0; top: 48px; }
 
-/* Right-hand Thrust & Consumables */
+/* Left-hand Consumables */
 .consumable-bar {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 6px;
   max-width: 190px;
 }
@@ -418,43 +418,8 @@ body {
   font-family: ui-monospace, SFMono-Regular, monospace;
 }
 
-.thrust-btn {
-  width: 92px;
-  height: 92px;
-  border-radius: 50%;
-  border: 2.5px solid rgba(251, 146, 60, 0.85);
-  background: radial-gradient(circle at 50% 35%, rgba(234, 88, 12, 0.72), rgba(124, 45, 18, 0.82));
-  color: #fff7ed;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
-  cursor: pointer;
-}
-
-.thrust-btn.pressed {
-  transform: scale(0.95);
-  background: radial-gradient(circle at 50% 35%, #fb923c, #ea580c);
-  border-color: #fef08a;
-  box-shadow: 0 0 24px rgba(251, 146, 60, 0.8);
-}
-
-.thrust-icon {
-  font-size: 22px;
-  line-height: 1;
-}
-
-.thrust-text {
-  font-size: 12px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-}
-
 @media (max-height: 460px) {
-  .stick-zone { width: 108px; height: 108px; }
-  .thrust-btn { width: 76px; height: 76px; }
+  .stick-zone { width: 114px; height: 114px; }
   .building-prompt { top: calc(74px + var(--safe-top)); bottom: auto; }
 }
 

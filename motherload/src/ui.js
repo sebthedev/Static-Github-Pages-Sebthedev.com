@@ -546,8 +546,9 @@ export class GameUI {
       <div class="guide-box">
         <strong>Field Manual:</strong>
         <ul>
-          <li>Dig <strong>Down, Left, or Right</strong> while resting on solid ground. You <em>cannot drill upward</em>.</li>
-          <li>Feather the <strong>THRUST</strong> button when falling down shafts to prevent hull fall damage.</li>
+          <li>Use the bottom-right joystick (or switch to 4-Way D-Pad above) to steer, fly up, and dig.</li>
+          <li>Dig <strong>Down, Left, or Right</strong> only once securely planted on solid ground. You <em>cannot drill upward</em> or mid-flight.</li>
+          <li>Push <strong>Up</strong> on the stick while falling down shafts to feather your landing and prevent hull fall damage.</li>
           <li><strong>Boulders</strong> require Dynamite or Plastic Explosives. <strong>Lava</strong> starts at -3,100 ft (buy Radiators!). <strong>Gas</strong> lurks past -4,500 ft.</li>
           <li>Keyboard: Arrows/WASD, <code>F</code> Fuel, <code>R</code> Repair, <code>X</code> Dynamite, <code>C</code> C4, <code>Q</code> Quantum, <code>M</code> Surface, <code>I</code> Cargo.</li>
         </ul>
