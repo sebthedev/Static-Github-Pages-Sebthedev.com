@@ -1,13 +1,18 @@
 import {
   APP_VERSION,
-  MINERALS,
+  GAME_MODES,
+  ALLOY_RECIPES,
   UPGRADES,
+  RIG_MODULES,
   CONSUMABLES,
   FUEL_PRICE_PER_LITER,
   REPAIR_PRICE_PER_HP,
+  getUpgradeTierSpec,
+  getConsumablePrice,
   formatMoney,
 } from './constants.js';
 import { hasSavedGame, saveSettings } from './save.js';
+import { formatContractProgress } from './contracts.js';
 
 export class GameUI {
   constructor(game, settings, sound) {
@@ -15,17 +20,25 @@ export class GameUI {
     this.settings = settings;
     this.sound = sound;
     this.deferredInstallPrompt = null;
+    this.selectedMode = settings.preferredMode || GAME_MODES.EVOLVED;
 
     this.els = {
       cash: document.getElementById('hud-cash'),
       depth: document.getElementById('hud-depth'),
+      biomeTag: document.getElementById('hud-biome'),
       score: document.getElementById('hud-score'),
       cargoText: document.getElementById('hud-cargo-text'),
       cargoBtn: document.getElementById('hud-cargo-btn'),
+      mapBtn: document.getElementById('hud-map-btn'),
       fuelFill: document.getElementById('bar-fuel-fill'),
       fuelVal: document.getElementById('bar-fuel-val'),
       hullFill: document.getElementById('bar-hull-fill'),
       hullVal: document.getElementById('bar-hull-val'),
+      heatRow: document.getElementById('hud-heat-row'),
+      heatFill: document.getElementById('bar-heat-fill'),
+      heatVal: document.getElementById('bar-heat-val'),
+      surgeBanner: document.getElementById('surge-banner'),
+      surgeText: document.getElementById('surge-text'),
       buildingPrompt: document.getElementById('building-prompt'),
       buildingPromptBtn: document.getElementById('building-prompt-btn'),
       fuelAlert: document.getElementById('fuel-alert'),
@@ -44,6 +57,9 @@ export class GameUI {
       transmissionText: document.getElementById('transmission-text'),
       transmissionDismiss: document.getElementById('transmission-dismiss'),
       titleScreen: document.getElementById('title-screen'),
+      modeEvolvedBtn: document.getElementById('mode-evolved-btn'),
+      modeClassicBtn: document.getElementById('mode-classic-btn'),
+      modeDesc: document.getElementById('mode-desc'),
       btnContinue: document.getElementById('btn-continue'),
       btnNewGame: document.getElementById('btn-new-game'),
       btnInstallPwa: document.getElementById('btn-install-pwa'),
@@ -52,6 +68,10 @@ export class GameUI {
       gameoverStats: document.getElementById('gameover-stats'),
       btnReloadSave: document.getElementById('btn-reload-save'),
       btnRestartNew: document.getElementById('btn-restart-new'),
+      salvageOverlay: document.getElementById('salvage-overlay'),
+      salvageReason: document.getElementById('salvage-reason'),
+      salvageStats: document.getElementById('salvage-stats'),
+      btnSalvageResume: document.getElementById('btn-salvage-resume'),
       menuBtn: document.getElementById('hud-menu-btn'),
       stickZone: document.getElementById('stick-zone'),
       dpadZone: document.getElementById('dpad-zone'),
@@ -60,27 +80,21 @@ export class GameUI {
     this._lastConsumableSig = '';
     const vBadge = document.getElementById('version-badge');
     if (vBadge) vBadge.textContent = APP_VERSION;
+
     this._bindEvents();
     this.applyControlMode();
     this._refreshTitleScreen();
   }
 
   _bindEvents() {
-    this.els.modalClose.addEventListener('click', () => {
-      this.game.closeModal();
-    });
-
+    this.els.modalClose.addEventListener('click', () => this.game.closeModal());
     this.els.modalBackdrop.addEventListener('click', (e) => {
-      if (e.target === this.els.modalBackdrop) {
-        this.game.closeModal();
-      }
+      if (e.target === this.els.modalBackdrop) this.game.closeModal();
     });
 
     this.els.buildingPromptBtn.addEventListener('click', () => {
       this.sound.unlock();
-      if (this.game.nearBuilding) {
-        this.game.openBuilding(this.game.nearBuilding.id);
-      }
+      if (this.game.nearBuilding) this.game.openBuilding(this.game.nearBuilding.id);
     });
 
     this.els.fuelAlertBtn.addEventListener('click', () => {
@@ -93,6 +107,12 @@ export class GameUI {
       this.openCargoModal();
     });
 
+    this.els.mapBtn.addEventListener('click', () => {
+      this.sound.unlock();
+      this.game.showMiniMap = !this.game.showMiniMap;
+      this.els.mapBtn.classList.toggle('active', this.game.showMiniMap);
+    });
+
     this.els.menuBtn.addEventListener('click', () => {
       this.sound.unlock();
       this.openSettingsModal();
@@ -103,37 +123,55 @@ export class GameUI {
       this.game.paused = false;
     });
 
+    this.els.modeEvolvedBtn.addEventListener('click', () => {
+      this.selectedMode = GAME_MODES.EVOLVED;
+      this.settings.preferredMode = this.selectedMode;
+      saveSettings(this.settings);
+      this._refreshTitleScreen();
+    });
+
+    this.els.modeClassicBtn.addEventListener('click', () => {
+      this.selectedMode = GAME_MODES.CLASSIC;
+      this.settings.preferredMode = this.selectedMode;
+      saveSettings(this.settings);
+      this._refreshTitleScreen();
+    });
+
     this.els.btnContinue.addEventListener('click', () => {
       this.sound.unlock();
-      if (this.game.tryLoadSavedGame()) {
+      if (this.game.tryLoadSavedGame(this.selectedMode)) {
         this.els.titleScreen.classList.add('hidden');
       } else {
         this.els.titleScreen.classList.add('hidden');
-        this.game.startNewGame();
+        this.game.startNewGame(this.selectedMode);
       }
     });
 
     this.els.btnNewGame.addEventListener('click', () => {
       this.sound.unlock();
       this.els.titleScreen.classList.add('hidden');
-      this.game.startNewGame();
+      this.game.startNewGame(this.selectedMode);
     });
 
     this.els.btnReloadSave.addEventListener('click', () => {
       this.sound.unlock();
       this.els.gameoverOverlay.classList.add('hidden');
-      if (!this.game.tryLoadSavedGame()) {
-        this.game.startNewGame();
+      if (!this.game.tryLoadSavedGame(this.game.mode)) {
+        this.game.startNewGame(this.game.mode);
       }
     });
 
     this.els.btnRestartNew.addEventListener('click', () => {
       this.sound.unlock();
       this.els.gameoverOverlay.classList.add('hidden');
-      this.game.startNewGame();
+      this.game.startNewGame(this.game.mode);
     });
 
-    // PWA Install prompt (Android Chrome / Desktop)
+    this.els.btnSalvageResume.addEventListener('click', () => {
+      this.els.salvageOverlay.classList.add('hidden');
+      this.game.paused = false;
+    });
+
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
       this.deferredInstallPrompt = e;
@@ -150,11 +188,17 @@ export class GameUI {
   }
 
   _refreshTitleScreen() {
-    if (hasSavedGame()) {
-      this.els.btnContinue.classList.remove('hidden');
-    } else {
-      this.els.btnContinue.classList.add('hidden');
-    }
+    const isEv = this.selectedMode === GAME_MODES.EVOLVED;
+    this.els.modeEvolvedBtn.classList.toggle('active', isEv);
+    this.els.modeClassicBtn.classList.toggle('active', !isEv);
+    this.els.modeDesc.textContent = isEv
+      ? 'Deep Core: Smelt Alloy combos, Updraft highways, 4 Rig Modules, 5 Biomes, Contracts, falling boulders & balanced economy.'
+      : 'Classic 2004: Faithful recreation of the original XGen Studios Motherload economy, upgrades, and rules.';
+
+    const hasSave = hasSavedGame(this.selectedMode);
+    this.els.btnContinue.classList.toggle('hidden', !hasSave);
+    this.els.btnContinue.textContent = isEv ? 'CONTINUE DEEP CORE' : 'CONTINUE CLASSIC 2004';
+    this.els.btnNewGame.textContent = isEv ? 'NEW DEEP CORE RUN' : 'NEW CLASSIC RUN';
   }
 
   applyControlMode() {
@@ -172,6 +216,8 @@ export class GameUI {
       this.showTransmission(data);
     } else if (type === 'gameover') {
       this.showGameOver(data.reason);
+    } else if (type === 'salvage') {
+      this.showSalvageRecovery(data);
     }
   }
 
@@ -185,6 +231,11 @@ export class GameUI {
     this.els.cash.textContent = formatMoney(g.cash);
     this.els.depth.textContent = g.getDisplayDepth();
     this.els.depth.classList.toggle('glitch', g.altimeterGlitch || g.inHell);
+    if (this.els.biomeTag) {
+      this.els.biomeTag.textContent = g.isOnSurface()
+        ? g.isEvolved() ? 'DEEP CORE' : 'CLASSIC'
+        : g.inHell ? 'ABYSSAL HELL' : g.getCurrentBiome().name.toUpperCase();
+    }
     this.els.score.textContent = g.score.toLocaleString();
     this.els.cargoText.textContent = `${g.cargo.length}/${g.getMaxCargo()}`;
     this.els.cargoBtn.classList.toggle('full', g.cargo.length >= g.getMaxCargo());
@@ -193,7 +244,6 @@ export class GameUI {
     this.els.fuelFill.classList.toggle('low', fuelPct <= 22);
     this.els.fuelVal.textContent = `${g.player.fuel.toFixed(1)}/${maxFuel}L`;
 
-    // Natas boss fight white-hull-bar UI glitch!
     if (g.hullGlitchTimer > 0) {
       this.els.hullFill.style.width = '100%';
       this.els.hullFill.classList.add('glitched-white');
@@ -205,7 +255,24 @@ export class GameUI {
       this.els.hullVal.textContent = `${Math.ceil(g.player.hull)}/${maxHull}`;
     }
 
-    // Surface building tap prompt
+    // Dynamic Heat Meter (only shown when heat > 2% in Evolved Mode)
+    const showHeat = g.isEvolved() && g.player.heat > 2;
+    this.els.heatRow.classList.toggle('hidden', !showHeat);
+    if (showHeat) {
+      this.els.heatFill.style.width = `${g.player.heat.toFixed(1)}%`;
+      this.els.heatFill.classList.toggle('low', g.player.heat >= 75);
+      this.els.heatVal.textContent = `${Math.round(g.player.heat)}%`;
+    }
+
+    // Unstable Surge Countdown Banner
+    if (g.surge && !g.activeModal) {
+      this.els.surgeBanner.classList.remove('hidden');
+      this.els.surgeText.textContent = `⚡ UNSTABLE VEIN x2.5 — COLLAPSE IN ${Math.max(0, g.surge.timer).toFixed(1)}s`;
+    } else {
+      this.els.surgeBanner.classList.add('hidden');
+    }
+
+    // Contextual Surface Building Button
     if (g.nearBuilding && !g.activeModal && !g.gameOver) {
       this.els.buildingPrompt.classList.remove('hidden');
       const b = g.nearBuilding;
@@ -225,17 +292,18 @@ export class GameUI {
       this.els.buildingPrompt.classList.add('hidden');
     }
 
-    // Fuel empty countdown warning
+    // Fuel Empty Alert
     if (g.fuelEmptyCountdown > 0 && !g.gameOver) {
       const rem = Math.max(0, 5.0 - g.fuelEmptyCountdown).toFixed(1);
       this.els.fuelAlert.classList.remove('hidden');
-      this.els.fuelAlertText.textContent = `FUEL EMPTY! SELF-DESTRUCT IN ${rem}s`;
+      this.els.fuelAlertText.textContent = g.isEvolved()
+        ? `FUEL EMPTY! SALVAGE DRONE IN ${rem}s`
+        : `FUEL EMPTY! SELF-DESTRUCT IN ${rem}s`;
       this.els.fuelAlertBtn.classList.toggle('hidden', (g.items.reserveFuel || 0) <= 0);
     } else {
       this.els.fuelAlert.classList.add('hidden');
     }
 
-    // Update consumable bar only when counts change
     const sig = Object.keys(CONSUMABLES)
       .map((k) => `${k}:${g.items[k] || 0}`)
       .join('|');
@@ -249,6 +317,7 @@ export class GameUI {
     const bar = this.els.consumableBar;
     bar.innerHTML = '';
     for (const spec of Object.values(CONSUMABLES)) {
+      if (spec.evolvedOnly && !this.game.isEvolved()) continue;
       const count = this.game.items[spec.key] || 0;
       if (count <= 0) continue;
       const btn = document.createElement('button');
@@ -278,6 +347,17 @@ export class GameUI {
     this.els.transmissionOverlay.classList.remove('hidden');
   }
 
+  showSalvageRecovery(data) {
+    this.game.paused = true;
+    this.els.salvageReason.textContent = data.reason;
+    this.els.salvageStats.innerHTML = `
+      <div>Lost Unbanked Cargo: <strong>${data.lostCargoCount} items (${formatMoney(data.lostCargoVal)})</strong></div>
+      <div>Recovery Drone Fee (15%): <strong>-${formatMoney(data.salvageFee)}</strong></div>
+      <div>Kept Intact: <strong>All Upgrades, Modules & Shaft Updrafts</strong></div>
+    `;
+    this.els.salvageOverlay.classList.remove('hidden');
+  }
+
   showGameOver(reason) {
     this.els.gameoverReason.textContent = reason;
     this.els.gameoverStats.innerHTML = `
@@ -285,7 +365,7 @@ export class GameUI {
       <div>Final Score: <strong>${this.game.score.toLocaleString()}</strong></div>
       <div>Cash on Hand: <strong>${formatMoney(this.game.cash)}</strong></div>
     `;
-    this.els.btnReloadSave.classList.toggle('hidden', !hasSavedGame());
+    this.els.btnReloadSave.classList.toggle('hidden', !hasSavedGame(this.game.mode));
     this.els.gameoverOverlay.classList.remove('hidden');
   }
 
@@ -331,32 +411,57 @@ export class GameUI {
       this.els.modalTitle.textContent = 'Mineral Processor 3000';
       this.els.modalSubtitle.textContent = `Cash: ${formatMoney(g.cash)}  •  Cargo: ${g.cargo.length}/${g.getMaxCargo()} (${g.getCargoWeightKg()} kg)`;
 
-      const counts = new Map();
-      for (const id of g.cargo) counts.set(id, (counts.get(id) || 0) + 1);
+      const grouped = new Map();
+      for (const entry of g.cargo) {
+        const info = g.getCargoItemInfo(entry);
+        const key = `${info.name}|${info.color}`;
+        const prev = grouped.get(key) || { name: info.name, color: info.color, qty: 0, val: 0, isAlloy: info.isAlloy || info.isPure };
+        prev.qty += 1;
+        prev.val += info.value;
+        grouped.set(key, prev);
+      }
       const totalVal = g.getCargoValue();
 
       let rowsHtml = '';
-      if (counts.size === 0) {
-        rowsHtml = `<div class="empty-note">Your cargo bay is empty. Dig beneath Mars to harvest minerals!</div>`;
+      if (grouped.size === 0) {
+        rowsHtml = `<div class="empty-note">Your cargo bay is empty. Dig beneath Mars to harvest ores and smelt Alloys!</div>`;
       } else {
-        for (const [id, qty] of counts.entries()) {
-          const m = MINERALS[id];
+        for (const row of grouped.values()) {
           rowsHtml += `
-            <div class="cargo-row">
-              <span class="mineral-dot" style="background:${m.color}"></span>
-              <span class="cargo-name">${m.name}</span>
-              <span class="cargo-qty">x${qty}</span>
-              <span class="cargo-val">${formatMoney(m.value * qty)}</span>
+            <div class="cargo-row ${row.isAlloy ? 'alloy-row' : ''}">
+              <span class="mineral-dot" style="background:${row.color}"></span>
+              <span class="cargo-name">${row.isAlloy ? '⚡ ' : ''}${row.name}</span>
+              <span class="cargo-qty">x${row.qty}</span>
+              <span class="cargo-val">${formatMoney(row.val)}</span>
             </div>
           `;
         }
       }
 
+      let contractsHtml = '';
+      if (g.isEvolved() && g.contracts.length > 0) {
+        contractsHtml = `<div class="section-heading">Active Mars Corp Contracts</div><div class="contract-list">`;
+        for (const c of g.contracts) {
+          contractsHtml += `
+            <div class="contract-card">
+              <div class="contract-head">
+                <span class="contract-title">${c.title}</span>
+                <span class="contract-reward">+${formatMoney(c.reward)}</span>
+              </div>
+              <div class="contract-desc">${c.desc}</div>
+              <div class="contract-prog">${formatContractProgress(c)}</div>
+            </div>
+          `;
+        }
+        contractsHtml += `</div>`;
+      }
+
       this.els.modalBody.innerHTML = `
         <div class="cargo-list">${rowsHtml}</div>
         <button id="btn-sell-all" class="shop-btn primary full-span" ${totalVal <= 0 ? 'disabled' : ''}>
-          ${totalVal > 0 ? `Sell All Minerals for ${formatMoney(totalVal)}` : 'No Minerals to Sell'}
+          ${totalVal > 0 ? `Sell All Cargo for ${formatMoney(totalVal)}` : 'No Cargo to Sell'}
         </button>
+        ${contractsHtml}
       `;
 
       const sellBtn = document.getElementById('btn-sell-all');
@@ -373,11 +478,33 @@ export class GameUI {
       this.els.modalTitle.textContent = 'Autobuy 2000 — Upgrades';
       this.els.modalSubtitle.textContent = `Available Cash: ${formatMoney(g.cash)}`;
 
-      let html = '<div class="upgrade-list">';
+      let html = '';
+
+      // Evolved Mode: 4 Swappable Active Rig Modules
+      if (g.isEvolved()) {
+        html += `<div class="section-heading" style="margin-top:0">Active Rig Module (1 Active • Swap Free)</div><div class="module-grid">`;
+        for (const mod of Object.values(RIG_MODULES)) {
+          const unlocked = g.unlockedModules.includes(mod.key);
+          const active = g.activeModule === mod.key;
+          const canBuy = !unlocked && g.cash >= mod.price;
+          html += `
+            <div class="module-card ${active ? 'equipped' : ''}" style="border-color:${active ? mod.color : ''}">
+              <div class="module-name" style="color:${mod.color}">${mod.name}</div>
+              <div class="module-desc">${mod.desc}</div>
+              <button class="shop-btn small ${active ? 'accent' : unlocked ? 'primary' : canBuy ? 'primary' : ''}" data-module="${mod.key}" ${unlocked || canBuy ? '' : 'disabled'}>
+                ${active ? 'EQUIPPED' : unlocked ? 'EQUIP' : `Unlock ${formatMoney(mod.price)}`}
+              </button>
+            </div>
+          `;
+        }
+        html += `</div><div class="section-heading">Hardware Upgrades</div>`;
+      }
+
+      html += '<div class="upgrade-list">';
       for (const [catKey, spec] of Object.entries(UPGRADES)) {
         const curIdx = g.upgrades[catKey];
-        const cur = spec.tiers[curIdx];
-        const next = spec.tiers[curIdx + 1];
+        const cur = getUpgradeTierSpec(catKey, curIdx, g.mode);
+        const next = getUpgradeTierSpec(catKey, curIdx + 1, g.mode);
         const canBuy = next && g.cash >= next.price;
 
         html += `
@@ -401,7 +528,41 @@ export class GameUI {
         `;
       }
       html += '</div>';
+
+      // Evolved Mode: Repeatable Endgame Overclock Core Tuning (permanent cash sink!)
+      if (g.isEvolved()) {
+        const ocCost = g.getOverclockCost();
+        const canOc = g.cash >= ocCost;
+        html += `
+          <div class="section-heading">Core Overclock Tuning (Endgame)</div>
+          <div class="upgrade-card" style="border-color:rgba(250,204,21,0.4)">
+            <div class="upgrade-info">
+              <div class="upgrade-cat">Overclock Mk.${g.overclockLevel} <span class="tier-badge">Repeatable</span></div>
+              <div class="upgrade-desc">Permanent +6% Drill Speed, +6 Engine HP & +12 Max Hull per rank (heals hull to full).</div>
+            </div>
+            <button class="shop-btn ${canOc ? 'accent' : ''}" id="btn-overclock" ${canOc ? '' : 'disabled'}>
+              Tune Overclock Mk.${g.overclockLevel + 1} • ${formatMoney(ocCost)}
+            </button>
+          </div>
+        `;
+      }
+
       this.els.modalBody.innerHTML = html;
+
+      const ocBtn = document.getElementById('btn-overclock');
+      if (ocBtn) {
+        ocBtn.addEventListener('click', () => {
+          g.buyOverclock();
+          this.renderShopModal('upgrade');
+        });
+      }
+
+      this.els.modalBody.querySelectorAll('[data-module]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          g.buyOrEquipModule(btn.dataset.module);
+          this.renderShopModal('upgrade');
+        });
+      });
 
       this.els.modalBody.querySelectorAll('[data-upgrade]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -422,21 +583,23 @@ export class GameUI {
 
       let itemsHtml = '';
       for (const spec of Object.values(CONSUMABLES)) {
+        if (spec.evolvedOnly && !g.isEvolved()) continue;
         const owned = g.items[spec.key] || 0;
-        const can1 = g.cash >= spec.price;
-        const can5 = g.cash >= spec.price * 5;
+        const price = getConsumablePrice(spec.key, g.mode);
+        const can1 = g.cash >= price;
+        const can5 = g.cash >= price * 5;
         itemsHtml += `
           <div class="item-card">
             <div class="item-info">
               <div class="item-head">
-                <span class="item-name">${spec.name}</span>
+                <span class="item-name" style="color:${spec.color}">${spec.name}</span>
                 <span class="item-owned">Owned: ${owned}</span>
               </div>
               <div class="item-desc">${spec.desc}</div>
             </div>
             <div class="item-btns">
               <button class="shop-btn small ${can1 ? 'primary' : ''}" data-item="${spec.key}" data-qty="1" ${can1 ? '' : 'disabled'}>
-                +1 (${formatMoney(spec.price)})
+                +1 (${formatMoney(price)})
               </button>
               <button class="shop-btn small" data-item="${spec.key}" data-qty="5" ${can5 ? '' : 'disabled'}>
                 +5
@@ -457,7 +620,7 @@ export class GameUI {
             </button>
           </div>
         </div>
-        <div class="section-heading">Consumables & Explosives</div>
+        <div class="section-heading">${g.isEvolved() ? 'Shaft Engineering & Supplies' : 'Consumables & Explosives'}</div>
         <div class="item-list">${itemsHtml}</div>
       `;
 
@@ -488,33 +651,37 @@ export class GameUI {
     this.els.modalTitle.textContent = 'Cargo Bay Manifest';
     this.els.modalSubtitle.textContent = `Slots: ${g.cargo.length}/${g.getMaxCargo()}  •  Weight: ${g.getCargoWeightKg()} kg  •  Value: ${formatMoney(g.getCargoValue())}`;
 
-    const counts = new Map();
-    for (const id of g.cargo) counts.set(id, (counts.get(id) || 0) + 1);
-
     let html = '';
-    if (counts.size === 0) {
+    if (g.cargo.length === 0) {
       html = '<div class="empty-note">Cargo bay is empty. Heavy ores slow upward flight; jettison cheap ore here if needed.</div>';
     } else {
       html = '<div class="cargo-list">';
-      for (const [id, qty] of counts.entries()) {
-        const m = MINERALS[id];
+      g.cargo.forEach((entry, idx) => {
+        const info = g.getCargoItemInfo(entry);
         html += `
-          <div class="cargo-row">
-            <span class="mineral-dot" style="background:${m.color}"></span>
-            <span class="cargo-name">${m.name} <small>(${m.weight}kg)</small></span>
-            <span class="cargo-qty">x${qty}</span>
-            <span class="cargo-val">${formatMoney(m.value * qty)}</span>
-            <button class="jettison-btn" data-jettison="${id}">Drop 1</button>
+          <div class="cargo-row ${info.isAlloy || info.isPure ? 'alloy-row' : ''}">
+            <span class="mineral-dot" style="background:${info.color}"></span>
+            <span class="cargo-name">${info.isAlloy || info.isPure ? '⚡ ' : ''}${info.name} <small>(${info.weight}kg)</small></span>
+            <span class="cargo-val">${formatMoney(info.value)}</span>
+            <button class="jettison-btn" data-drop-idx="${idx}">Drop</button>
           </div>
         `;
-      }
+      });
       html += '</div>';
     }
-    this.els.modalBody.innerHTML = html;
 
-    this.els.modalBody.querySelectorAll('[data-jettison]').forEach((btn) => {
+    if (g.isEvolved()) {
+      html += `<div class="section-heading">Smelt Alloy Combos (Mine Consecutively)</div><div class="guide-box" style="margin-top:0">`;
+      for (const r of ALLOY_RECIPES) {
+        html += `<div style="margin-bottom:4px"><strong style="color:${r.color}">${r.name}:</strong> ${r.desc}</div>`;
+      }
+      html += `<div><strong style="color:#fde047">Pure Vein Streak:</strong> 3 matching ores in a row (+50%, fuses 3->2 slots)</div></div>`;
+    }
+
+    this.els.modalBody.innerHTML = html;
+    this.els.modalBody.querySelectorAll('[data-drop-idx]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        g.jettisonMineral(Number(btn.dataset.jettison));
+        g.jettisonCargoIndex(Number(btn.dataset.dropIdx));
         this.openCargoModal();
       });
     });
@@ -527,9 +694,11 @@ export class GameUI {
     this.els.modalBackdrop.classList.remove('hidden');
 
     const s = this.settings;
+    const g = this.game;
     const swReady = 'serviceWorker' in navigator && Boolean(navigator.serviceWorker.controller);
-    this.els.modalTitle.textContent = `Pod Console (${APP_VERSION})`;
-    this.els.modalSubtitle.textContent = `Max Depth: -${this.game.maxDepthFt.toLocaleString()} ft  •  Sold: ${this.game.mineralsSoldCount} ores  •  ${swReady ? 'Offline Ready' : 'Caching...'}`;
+    const modeName = g.isEvolved() ? 'Deep Core' : 'Classic 2004';
+    this.els.modalTitle.textContent = `Pod Console (${APP_VERSION} • ${modeName})`;
+    this.els.modalSubtitle.textContent = `Max Depth: -${g.maxDepthFt.toLocaleString()} ft  •  Alloys: ${g.alloysSmeltedTotal}  •  ${swReady ? 'Offline Ready' : 'Caching...'}`;
 
     this.els.modalBody.innerHTML = `
       <div class="settings-list">
@@ -542,23 +711,26 @@ export class GameUI {
           <button id="set-ctrl" class="shop-btn small primary">${s.controlMode === 'stick' ? 'Thumbstick' : '4-Way D-Pad'}</button>
         </div>
         <div class="setting-row">
-          <span>Depth Radar Bar</span>
+          <span>Depth Bar</span>
           <button id="set-radar" class="shop-btn small ${s.showRadar ? 'primary' : ''}">${s.showRadar ? 'Visible' : 'Hidden'}</button>
+        </div>
+        <div class="setting-row">
+          <span>Game Mode (Separate Saves)</span>
+          <button id="set-switch-mode" class="shop-btn small accent">Switch to ${g.isEvolved() ? 'Classic 2004' : 'Deep Core'}</button>
         </div>
       </div>
       <div class="guide-box">
         <strong>Field Manual:</strong>
         <ul>
-          <li>Use the bottom-right joystick (or switch to 4-Way D-Pad above) to steer, fly up, and dig.</li>
-          <li>Dig <strong>Down, Left, or Right</strong> only once securely planted on solid ground. You <em>cannot drill upward</em> or mid-flight.</li>
-          <li>Push <strong>Up</strong> on the stick while falling down shafts to feather your landing and prevent hull fall damage.</li>
-          <li><strong>Boulders</strong> require Dynamite or Plastic Explosives. <strong>Lava</strong> starts at -3,100 ft (buy Radiators!). <strong>Gas</strong> lurks past -4,500 ft.</li>
-          <li>Keyboard: Arrows/WASD, <code>F</code> Fuel, <code>R</code> Repair, <code>X</code> Dynamite, <code>C</code> C4, <code>Q</code> Quantum, <code>M</code> Surface, <code>I</code> Cargo.</li>
+          <li><strong>Smelt Alloys:</strong> Mine Ironium + Bronzium, Silverium + Goldium, etc. back-to-back to fuse 2 slots into 1 higher-value lighter Alloy!</li>
+          <li><strong>Updraft Highway:</strong> Install <strong>Updraft Jets</strong> in your main shaft for zero-fuel high-speed climbs back to the surface.</li>
+          <li><strong>Active Hazards:</strong> Watch for rumbling falling boulders, rhythmic Magma Vents, cracked green Gas vents, and patrolling Vault Drones.</li>
+          <li><strong>Keyboard:</strong> Arrows/WASD, <code>U</code> Updraft, <code>B</code> Piton, <code>F</code> Fuel, <code>R</code> Repair, <code>X</code> Dyn, <code>C</code> C4, <code>M</code> Warp, <code>I</code> Cargo, <code>V</code> Map.</li>
         </ul>
       </div>
       <div class="repair-row">
         <button id="btn-manual-save" class="shop-btn primary">Save Progress</button>
-        <button id="btn-reset-run" class="shop-btn danger">Start New Game</button>
+        <button id="btn-reset-run" class="shop-btn danger">Reset ${modeName}</button>
       </div>
     `;
 
@@ -582,16 +754,28 @@ export class GameUI {
       this.openSettingsModal();
     });
 
+    document.getElementById('set-switch-mode').addEventListener('click', () => {
+      g.persistState();
+      const targetMode = g.isEvolved() ? GAME_MODES.CLASSIC : GAME_MODES.EVOLVED;
+      this.selectedMode = targetMode;
+      s.preferredMode = targetMode;
+      saveSettings(s);
+      g.closeModal();
+      if (!g.tryLoadSavedGame(targetMode)) {
+        g.startNewGame(targetMode);
+      }
+    });
+
     document.getElementById('btn-manual-save').addEventListener('click', () => {
-      this.game.persistState();
+      g.persistState();
       const btn = document.getElementById('btn-manual-save');
       btn.textContent = 'Saved!';
-      setTimeout(() => this.game.closeModal(), 350);
+      setTimeout(() => g.closeModal(), 350);
     });
 
     document.getElementById('btn-reset-run').addEventListener('click', () => {
-      this.game.closeModal();
-      this.game.startNewGame();
+      g.closeModal();
+      g.startNewGame(g.mode);
     });
   }
 }

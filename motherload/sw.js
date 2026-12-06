@@ -1,4 +1,4 @@
-const CACHE_NAME = 'motherload-pwa-v7';
+const CACHE_NAME = 'motherload-pwa-v8';
 
 const APP_SHELL = [
   './',
@@ -10,6 +10,7 @@ const APP_SHELL = [
   './icons/icon-maskable-512.png',
   './icons/apple-touch-icon.png',
   './src/constants.js',
+  './src/contracts.js',
   './src/audio.js',
   './src/world.js',
   './src/boss.js',
@@ -41,9 +42,6 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Network-first with short timeout fallback to cache:
-// - Online: always gets fresh updates immediately on first open
-// - Offline or flaky signal: falls back cleanly to pre-cached app shell
 function fetchWithTimeout(request, ms = 2200) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('timeout')), ms);

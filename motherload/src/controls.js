@@ -1,4 +1,4 @@
-// Unified Multi-Touch (Virtual Stick + D-Pad + Thrust) & Keyboard Input Controller
+// Unified Single-Stick Touch (Bottom-Right) & Keyboard Input Controller
 
 export class InputController {
   constructor(sound, callbacks) {
@@ -26,9 +26,7 @@ export class InputController {
       this.sound.unlock();
       const code = e.code;
 
-      if (
-        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)
-      ) {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(code)) {
         e.preventDefault();
       }
 
@@ -54,8 +52,14 @@ export class InputController {
       cb.onTogglePause();
     } else if (code === 'KeyI') {
       cb.onToggleCargo();
+    } else if (code === 'Tab' || code === 'KeyV') {
+      cb.onToggleMiniMap();
     } else if (code === 'KeyE' || code === 'Enter' || code === 'Space') {
       cb.onInteract();
+    } else if (code === 'KeyU') {
+      cb.onConsumable('updraftJet');
+    } else if (code === 'KeyB') {
+      cb.onConsumable('piton');
     } else if (code === 'KeyF') {
       cb.onConsumable('reserveFuel');
     } else if (code === 'KeyR') {
@@ -72,7 +76,6 @@ export class InputController {
   }
 
   _bindTouchControls() {
-    // Virtual Thumbstick
     const stickZone = document.getElementById('stick-zone');
     const stickNub = document.getElementById('stick-nub');
 
@@ -90,7 +93,6 @@ export class InputController {
 
         const normX = nx / this.stickMaxRadius;
         const normY = ny / this.stickMaxRadius;
-        // Require intentional downward push within a tight vertical cone so steering/landing never triggers accidental digging
         const isIntentionalDown = normY > 0.65 && Math.abs(normX) < 0.45;
         this.touch.down = isIntentionalDown;
         this.touch.up = normY < -0.32;
@@ -138,7 +140,6 @@ export class InputController {
       });
     }
 
-    // Classic 4-way D-Pad Buttons
     document.querySelectorAll('[data-dpad]').forEach((btn) => {
       const dir = btn.dataset.dpad;
       const setDir = (on) => {

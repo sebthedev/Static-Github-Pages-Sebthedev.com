@@ -10,6 +10,7 @@ import {
   BUILDINGS,
   isMineralTile,
   isArtifactTile,
+  isSolidTile,
 } from './constants.js';
 
 export class GameRenderer {
@@ -30,7 +31,6 @@ export class GameRenderer {
     this.height = Math.max(320, Math.floor(rect.height));
     this.canvas.width = Math.floor(this.width * this.dpr);
     this.canvas.height = Math.floor(this.height * this.dpr);
-    // Keep roughly 9-11 tiles visible horizontally on narrow phones so tiles stay big and readable
     this.zoom = this.width < 520 ? Math.max(0.82, Math.min(1.05, this.width / 420)) : 1.05;
   }
 
@@ -42,7 +42,6 @@ export class GameRenderer {
     const viewW = this.width / this.zoom;
     const viewH = this.height / this.zoom;
 
-    // Camera clamp horizontally so world edges never show void
     const worldPixelW = WORLD_COLS * TILE_SIZE;
     let camX = game.camera.x;
     if (viewW < worldPixelW) {
@@ -52,7 +51,6 @@ export class GameRenderer {
     }
     const camY = Math.max(-TILE_SIZE * 2.2, game.camera.y);
 
-    // Screen shake offset
     let sx = 0;
     let sy = 0;
     if (game.shake > 0.2) {
@@ -63,29 +61,24 @@ export class GameRenderer {
     const offsetX = viewW / 2 - camX + sx;
     const offsetY = viewH / 2 - camY + sy;
 
-    // Background fill
     ctx.fillStyle = game.inHell ? '#1a0508' : '#1b0d09';
     ctx.fillRect(0, 0, this.width, this.height);
 
     ctx.save();
     ctx.scale(this.zoom, this.zoom);
 
-    // 1. Martian Sky (only draw if surface is visible)
     const surfaceScreenY = offsetY;
     if (surfaceScreenY > -40) {
       this._drawSky(ctx, viewW, surfaceScreenY, camX, game.elapsedTime);
     }
 
-    // 2. World space transform
     ctx.save();
     ctx.translate(offsetX, offsetY);
 
-    // Surface Buildings
     if (surfaceScreenY > -180) {
       this._drawSurfaceBuildings(ctx, game);
     }
 
-    // Visible tiles
     const startCol = Math.max(0, Math.floor((camX - viewW / 2) / TILE_SIZE) - 1);
     const endCol = Math.min(WORLD_COLS - 1, Math.ceil((camX + viewW / 2) / TILE_SIZE) + 1);
     const startRow = Math.max(0, Math.floor((camY - viewH / 2) / TILE_SIZE) - 1);
@@ -93,31 +86,36 @@ export class GameRenderer {
 
     this._drawTiles(ctx, game, startCol, endCol, startRow, endRow);
 
-    // Boss (Mr. Natas) if in Hell
+    if (game.isEvolved()) {
+      this._drawStructures(ctx, game, startCol, endCol, startRow, endRow);
+      this._drawMagmaVentJets(ctx, game, startCol, endCol, startRow, endRow);
+      this._drawFallingBoulders(ctx, game);
+      this._drawDrones(ctx, game);
+      if (game.surge) this._drawSurgeZone(ctx, game.surge, game.elapsedTime);
+      if (game.activeModule === 'scanner') this._drawScannerOverlay(ctx, game);
+    }
+
     if (game.boss.active && !game.boss.defeated) {
       this._drawBoss(ctx, game.boss, game.elapsedTime);
     }
 
-    // Player Mining Pod
     this._drawPod(ctx, game);
-
-    // Particles & Floating Texts
     this._drawParticles(ctx, game.particles);
     this._drawFloatingTexts(ctx, game.floatingTexts);
 
-    ctx.restore(); // end world space
-    ctx.restore(); // end zoom
+    ctx.restore();
+    ctx.restore();
 
-    // Subtle deep-underground vignette & headlight ambiance
+    // Underground lighting vignette
     const depthFt = game.getDepthFeet();
     if (depthFt > 350 && !game.inHell) {
-      const darkness = Math.min(0.42, ((depthFt - 350) / 5500) * 0.42);
+      const darkness = Math.min(0.4, ((depthFt - 350) / 5500) * 0.4);
       const podScreenX = (game.player.x + offsetX) * this.zoom;
       const podScreenY = (game.player.y + offsetY) * this.zoom;
       const grad = ctx.createRadialGradient(
         podScreenX,
         podScreenY,
-        75,
+        85,
         podScreenX,
         podScreenY,
         Math.max(this.width, this.height) * 0.72
@@ -132,16 +130,23 @@ export class GameRenderer {
       ctx.fillRect(0, 0, this.width, this.height);
     }
 
-    // Low fuel emergency vignette flash
+    // Overheat / low-fuel screen warnings
+    if (game.isEvolved() && game.player.heat >= 78) {
+      const heatAlpha = ((game.player.heat - 78) / 22) * (0.12 + Math.abs(Math.sin(game.elapsedTime * 6)) * 0.14);
+      ctx.fillStyle = `rgba(234, 88, 12, ${heatAlpha.toFixed(3)})`;
+      ctx.fillRect(0, 0, this.width, this.height);
+    }
     if (game.fuelEmptyCountdown > 0) {
       const flash = 0.14 + Math.abs(Math.sin(game.elapsedTime * 8)) * 0.2;
       ctx.fillStyle = `rgba(220, 38, 38, ${flash.toFixed(3)})`;
       ctx.fillRect(0, 0, this.width, this.height);
     }
 
-    // Optional compact depth sidebar indicator
     if (settings.showRadar) {
       this._drawDepthIndicator(ctx, game);
+    }
+    if (game.showMiniMap) {
+      this._drawMiniMap(ctx, game);
     }
 
     ctx.restore();
@@ -157,10 +162,9 @@ export class GameRenderer {
     ctx.fillStyle = grad;
     ctx.fillRect(0, skyTop, viewW, surfaceY - skyTop + 4);
 
-    // Subtle stars high in Martian sky
     ctx.fillStyle = 'rgba(255, 240, 220, 0.55)';
     for (let i = 0; i < 26; i++) {
-      const sx = ((i * 197 + 43) % Math.max(400, viewW));
+      const sx = (i * 197 + 43) % Math.max(400, viewW);
       const sy = surfaceY - 170 - ((i * 89) % 160);
       if (sy < surfaceY - 90) {
         const twinkle = 0.5 + 0.5 * Math.sin(time * 2 + i);
@@ -170,7 +174,6 @@ export class GameRenderer {
     }
     ctx.globalAlpha = 1;
 
-    // Distant Martian sun glow + Phobos moon
     const sunX = viewW * 0.78 - camX * 0.04;
     const sunY = surfaceY - 125;
     const sunGrad = ctx.createRadialGradient(sunX, sunY, 4, sunX, sunY, 64);
@@ -182,7 +185,6 @@ export class GameRenderer {
     ctx.arc(sunX, sunY, 64, 0, Math.PI * 2);
     ctx.fill();
 
-    // Parallax Martian mesas along horizon
     ctx.fillStyle = '#5c2116';
     ctx.beginPath();
     ctx.moveTo(0, surfaceY + 2);
@@ -197,7 +199,6 @@ export class GameRenderer {
   }
 
   _drawSurfaceBuildings(ctx, game) {
-    // Ground surface crust trim
     ctx.fillStyle = '#b4532a';
     ctx.fillRect(0, -4, WORLD_COLS * TILE_SIZE, 6);
 
@@ -208,25 +209,18 @@ export class GameRenderer {
       const y = -h;
       const isNear = game.nearBuilding && game.nearBuilding.id === b.id;
 
-      // Landing pad strip
       ctx.fillStyle = isNear ? '#fde047' : '#475569';
       ctx.fillRect(x + 6, -5, w - 12, 6);
 
-      // Main building silhouette
       ctx.fillStyle = '#1e293b';
       ctx.fillRect(x + 6, y + 12, w - 12, h - 16);
-
-      // Colored metal siding
       ctx.fillStyle = b.color;
       ctx.fillRect(x + 10, y + 18, w - 20, h - 24);
-
-      // Roof canopy
       ctx.fillStyle = b.roofColor;
       ctx.fillRect(x + 2, y + 8, w - 4, 14);
       ctx.fillStyle = b.accent;
       ctx.fillRect(x + 6, y + 19, w - 12, 3);
 
-      // Dark garage bay doorway
       const doorW = Math.min(54, w * 0.36);
       const doorH = 40;
       ctx.fillStyle = '#0f172a';
@@ -235,7 +229,6 @@ export class GameRenderer {
       ctx.lineWidth = isNear ? 2.5 : 1.5;
       ctx.strokeRect(x + (w - doorW) / 2, -doorH - 4, doorW, doorH);
 
-      // Signboard
       ctx.fillStyle = '#090d16';
       ctx.fillRect(x + 12, y - 10, w - 24, 20);
       ctx.strokeStyle = b.accent;
@@ -258,10 +251,11 @@ export class GameRenderer {
   _drawTiles(ctx, game, startCol, endCol, startRow, endRow) {
     const tTime = game.elapsedTime;
     const world = game.world;
+    const isEvolved = game.isEvolved();
 
     for (let r = startRow; r <= endRow; r++) {
       const py = r * TILE_SIZE;
-      const stratum = world.getStratum(r);
+      const biome = world.getBiome(r);
       const isHellRow = r >= HELL_START_ROW;
 
       for (let c = startCol; c <= endCol; c++) {
@@ -269,38 +263,63 @@ export class GameRenderer {
         const t = world.get(c, r);
 
         if (t === TILE.EMPTY) {
-          // Dark excavated Martian cavern background (or fiery hell abyss)
-          ctx.fillStyle = isHellRow ? '#22060a' : '#21100c';
+          ctx.fillStyle = isHellRow ? '#22060a' : biome.bg;
           ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
-          // Subtle rocky background texture dot
           if (((c * 31 + r * 17) & 7) === 0) {
-            ctx.fillStyle = isHellRow ? 'rgba(220, 38, 38, 0.14)' : 'rgba(255, 255, 255, 0.03)';
+            ctx.fillStyle = isHellRow ? 'rgba(220, 38, 38, 0.14)' : 'rgba(255, 255, 255, 0.035)';
             ctx.fillRect(px + 10, py + 12, 8, 5);
           }
           continue;
         }
 
-        // Base soil background for dirt, minerals, artifacts, gas
-        if (t === TILE.DIRT || t === TILE.GAS || isMineralTile(t) || isArtifactTile(t)) {
-          ctx.fillStyle = stratum.fill;
+        if (
+          t === TILE.DIRT ||
+          t === TILE.GAS ||
+          t === TILE.GEODE ||
+          t === TILE.UNSTABLE_ORE ||
+          t === TILE.CORE_RELIC ||
+          isMineralTile(t) ||
+          isArtifactTile(t)
+        ) {
+          ctx.fillStyle = biome.fill;
           ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
 
-          // Subtle earthy bevel & texture specks (deterministic per tile)
           const hash = (c * 73856093 ^ r * 19349663) >>> 0;
-          ctx.fillStyle = stratum.dark;
+          ctx.fillStyle = biome.dark;
           ctx.fillRect(px, py + TILE_SIZE - 3, TILE_SIZE, 3);
           ctx.fillRect(px + TILE_SIZE - 2, py, 2, TILE_SIZE);
-          ctx.fillStyle = stratum.spec;
+          ctx.fillStyle = biome.spec;
           ctx.fillRect(px + 4 + (hash % 18), py + 5 + ((hash >> 4) % 16), 5, 3);
           ctx.fillRect(px + 20 + ((hash >> 8) % 16), py + 24 + ((hash >> 12) % 12), 4, 3);
 
-          // Gas pocket: looks almost identical to dirt (classic Motherload!) with an ultra-subtle occasional shimmer
-          if (t === TILE.GAS && Math.sin(tTime * 2.5 + hash) > 0.88) {
-            ctx.fillStyle = 'rgba(163, 230, 53, 0.12)';
-            ctx.fillRect(px + 8, py + 8, TILE_SIZE - 16, TILE_SIZE - 16);
-          }
-
-          if (isMineralTile(t)) {
+          // Evolved: Gas pockets adjacent to open air show subtle readable green pressure cracks/hiss!
+          if (t === TILE.GAS) {
+            const exposed =
+              isEvolved &&
+              (world.get(c, r - 1) === TILE.EMPTY ||
+                world.get(c, r + 1) === TILE.EMPTY ||
+                world.get(c - 1, r) === TILE.EMPTY ||
+                world.get(c + 1, r) === TILE.EMPTY);
+            if (exposed) {
+              const pulse = 0.25 + 0.25 * Math.sin(tTime * 5 + hash);
+              ctx.strokeStyle = `rgba(163, 230, 53, ${pulse.toFixed(2)})`;
+              ctx.lineWidth = 1.5;
+              ctx.beginPath();
+              ctx.moveTo(px + 8, py + 14);
+              ctx.lineTo(px + 22, py + 22);
+              ctx.lineTo(px + 34, py + 16);
+              ctx.stroke();
+            } else if (Math.sin(tTime * 2.5 + hash) > 0.88) {
+              ctx.fillStyle = 'rgba(163, 230, 53, 0.12)';
+              ctx.fillRect(px + 8, py + 8, TILE_SIZE - 16, TILE_SIZE - 16);
+            }
+          } else if (t === TILE.GEODE) {
+            this._drawGeodeSprite(ctx, px, py, tTime);
+          } else if (t === TILE.UNSTABLE_ORE) {
+            this._drawUnstableSprite(ctx, px, py, tTime);
+          } else if (t === TILE.CORE_RELIC) {
+            this._drawCoreRelicSprite(ctx, px, py, tTime);
+          } else if (isMineralTile(t)) {
             this._drawMineralSprite(ctx, px, py, MINERALS[t], tTime, hash);
           } else if (isArtifactTile(t)) {
             this._drawArtifactSprite(ctx, px, py, ARTIFACTS[t], tTime);
@@ -309,30 +328,27 @@ export class GameRenderer {
         }
 
         if (t === TILE.BOULDER) {
-          ctx.fillStyle = stratum.dark;
+          // If this boulder is currently rumbling to fall, jitter it visibly!
+          const rumbling = game.fallingBoulders.find((b) => !b.falling && b.col === c && b.row === r);
+          const jx = rumbling ? (Math.random() - 0.5) * 4 : 0;
+          ctx.fillStyle = biome.dark;
           ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
-          // Faceted grey granite boulder
-          ctx.fillStyle = '#64748b';
-          ctx.beginPath();
-          ctx.moveTo(px + 8, py + 4);
-          ctx.lineTo(px + 34, py + 6);
-          ctx.lineTo(px + 40, py + 20);
-          ctx.lineTo(px + 36, py + 38);
-          ctx.lineTo(px + 12, py + 40);
-          ctx.lineTo(px + 4, py + 24);
-          ctx.closePath();
-          ctx.fill();
-          ctx.fillStyle = '#94a3b8';
-          ctx.beginPath();
-          ctx.moveTo(px + 10, py + 8);
-          ctx.lineTo(px + 30, py + 9);
-          ctx.lineTo(px + 22, py + 20);
-          ctx.lineTo(px + 8, py + 20);
-          ctx.closePath();
-          ctx.fill();
-          ctx.strokeStyle = '#334155';
+          this._drawBoulderShape(ctx, px + jx, py, Boolean(rumbling));
+          continue;
+        }
+
+        if (t === TILE.MAGMA_VENT) {
+          const state = game.getMagmaVentState(c, r);
+          ctx.fillStyle = '#1c1917';
+          ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+          ctx.strokeStyle = state === 'active' ? '#f97316' : state === 'warning' ? '#fbbf24' : '#57534e';
           ctx.lineWidth = 2;
-          ctx.stroke();
+          ctx.strokeRect(px + 2, py + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+          // Nozzle vent opening on top
+          ctx.fillStyle = state === 'active' ? '#fef08a' : state === 'warning' ? '#f59e0b' : '#44403c';
+          ctx.fillRect(px + 11, py + 3, 22, 10);
+          ctx.fillStyle = '#78716c';
+          ctx.fillRect(px + 6, py + 15, 32, 20);
           continue;
         }
 
@@ -351,7 +367,6 @@ export class GameRenderer {
         }
 
         if (t === TILE.FOUNDATION) {
-          // Reinforced steel/concrete foundation slab beneath surface shops
           ctx.fillStyle = '#334155';
           ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
           ctx.fillStyle = '#475569';
@@ -359,7 +374,6 @@ export class GameRenderer {
           ctx.strokeStyle = '#1e293b';
           ctx.lineWidth = 2;
           ctx.strokeRect(px + 1, py + 1, TILE_SIZE - 2, TILE_SIZE - 2);
-          // Concrete ribbing & rivets
           ctx.fillStyle = '#1e293b';
           ctx.fillRect(px + 4, py + 16, TILE_SIZE - 8, 4);
           ctx.fillRect(px + 4, py + 28, TILE_SIZE - 8, 4);
@@ -387,7 +401,6 @@ export class GameRenderer {
           ctx.strokeStyle = '#7f1d1d';
           ctx.lineWidth = 2;
           ctx.strokeRect(px + 2, py + 2, TILE_SIZE - 4, TILE_SIZE - 4);
-          // Glowing magma vein
           ctx.strokeStyle = 'rgba(239, 68, 68, 0.55)';
           ctx.beginPath();
           ctx.moveTo(px + 6, py + 12);
@@ -397,6 +410,259 @@ export class GameRenderer {
         }
       }
     }
+  }
+
+  _drawBoulderShape(ctx, px, py, highlight = false) {
+    ctx.fillStyle = highlight ? '#94a3b8' : '#64748b';
+    ctx.beginPath();
+    ctx.moveTo(px + 8, py + 4);
+    ctx.lineTo(px + 34, py + 6);
+    ctx.lineTo(px + 40, py + 20);
+    ctx.lineTo(px + 36, py + 38);
+    ctx.lineTo(px + 12, py + 40);
+    ctx.lineTo(px + 4, py + 24);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#94a3b8';
+    ctx.beginPath();
+    ctx.moveTo(px + 10, py + 8);
+    ctx.lineTo(px + 30, py + 9);
+    ctx.lineTo(px + 22, py + 20);
+    ctx.lineTo(px + 8, py + 20);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = highlight ? '#fbbf24' : '#334155';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  _drawFallingBoulders(ctx, game) {
+    for (const b of game.fallingBoulders) {
+      if (!b.falling) continue;
+      this._drawBoulderShape(ctx, b.x - TILE_SIZE / 2, b.y - TILE_SIZE / 2, true);
+    }
+  }
+
+  _drawStructures(ctx, game, startCol, endCol, startRow, endRow) {
+    const t = game.elapsedTime;
+    const world = game.world;
+    const scanEndRow = Math.min(WORLD_ROWS - 1, endRow + 21);
+
+    for (let r = startRow; r <= scanEndRow; r++) {
+      for (let c = startCol; c <= endCol; c++) {
+        const s = world.getStructure(c, r);
+        if (!s) continue;
+        const px = c * TILE_SIZE;
+        const py = r * TILE_SIZE;
+
+        if (s === 'updraft') {
+          // Cyan updraft jet base ring
+          ctx.fillStyle = 'rgba(6, 182, 212, 0.25)';
+          ctx.fillRect(px + 4, py + TILE_SIZE - 12, TILE_SIZE - 8, 10);
+          ctx.strokeStyle = '#22d3ee';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(px + 5, py + TILE_SIZE - 11, TILE_SIZE - 10, 8);
+
+          // Animated upward airflow chevrons up to 20 open tiles (250 ft) above!
+          for (let dr = 0; dr <= 20; dr++) {
+            const airRow = r - dr;
+            if (airRow < 0) break;
+            if (dr > 0 && isSolidTile(world.get(c, airRow))) break;
+            if (airRow < startRow - 1 || airRow > endRow + 1) continue;
+            const ay = airRow * TILE_SIZE + TILE_SIZE - ((t * 85 + dr * 19) % TILE_SIZE);
+            ctx.strokeStyle = `rgba(34, 211, 238, ${(0.5 - dr * 0.018).toFixed(2)})`;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(px + 12, ay + 6);
+            ctx.lineTo(px + TILE_SIZE / 2, ay);
+            ctx.lineTo(px + TILE_SIZE - 12, ay + 6);
+            ctx.stroke();
+          }
+        } else if (s === 'piton') {
+          // One-way steel rest platform beam at top of tile
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillRect(px + 2, py + 5, TILE_SIZE - 4, 7);
+          ctx.fillStyle = '#e2e8f0';
+          ctx.fillRect(px + 4, py + 6, TILE_SIZE - 8, 2);
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(px + 2, py + 5, TILE_SIZE - 4, 7);
+        }
+      }
+    }
+  }
+
+  _drawMagmaVentJets(ctx, game, startCol, endCol, startRow, endRow) {
+    const world = game.world;
+    const scanEnd = Math.min(WORLD_ROWS - 1, endRow + 3);
+    for (let r = startRow; r <= scanEnd; r++) {
+      for (let c = startCol; c <= endCol; c++) {
+        if (world.get(c, r) !== TILE.MAGMA_VENT) continue;
+        const st = game.getMagmaVentState(c, r);
+        if (st === 'dormant') continue;
+        const px = c * TILE_SIZE;
+        const py = r * TILE_SIZE;
+
+        if (st === 'warning') {
+          ctx.fillStyle = 'rgba(251, 191, 36, 0.35)';
+          ctx.fillRect(px + 12, py - 18, 20, 18);
+        } else if (st === 'active') {
+          const jetH = TILE_SIZE * 2;
+          const grad = ctx.createLinearGradient(px, py, px, py - jetH);
+          grad.addColorStop(0, 'rgba(254, 240, 138, 0.95)');
+          grad.addColorStop(0.5, 'rgba(249, 115, 22, 0.85)');
+          grad.addColorStop(1, 'rgba(239, 68, 68, 0.15)');
+          ctx.fillStyle = grad;
+          ctx.fillRect(px + 10, py - jetH, 24, jetH);
+        }
+      }
+    }
+  }
+
+  _drawSurgeZone(ctx, surge, time) {
+    const x = (surge.col - surge.radius) * TILE_SIZE;
+    const y = (surge.row - surge.radius) * TILE_SIZE;
+    const size = (surge.radius * 2 + 1) * TILE_SIZE;
+    const pulse = 0.35 + 0.35 * Math.sin(time * 8);
+    ctx.strokeStyle = `rgba(253, 224, 71, ${pulse.toFixed(2)})`;
+    ctx.lineWidth = 3;
+    ctx.setLineDash([8, 6]);
+    ctx.strokeRect(x, y, size, size);
+    ctx.setLineDash([]);
+  }
+
+  _drawScannerOverlay(ctx, game) {
+    const pc = Math.floor(game.player.x / TILE_SIZE);
+    const pr = Math.floor(game.player.y / TILE_SIZE);
+    const t = game.elapsedTime;
+    const pulse = 0.45 + 0.35 * Math.sin(t * 5);
+
+    for (let dr = -4; dr <= 4; dr++) {
+      for (let dc = -4; dc <= 4; dc++) {
+        if (Math.hypot(dc, dr) > 4.2) continue;
+        const c = pc + dc;
+        const r = pr + dr;
+        const tile = game.world.get(c, r);
+        let ringColor = null;
+        if (tile === TILE.GAS) ringColor = '#a3e635';
+        else if (tile === TILE.GEODE) ringColor = '#e879f9';
+        else if (tile === TILE.UNSTABLE_ORE) ringColor = '#fde047';
+        else if (tile === TILE.CORE_RELIC) ringColor = '#38bdf8';
+        else if (tile >= TILE.EMERALD && tile <= TILE.AMAZONITE) ringColor = '#67e8f9';
+
+        if (ringColor) {
+          ctx.strokeStyle = ringColor;
+          ctx.globalAlpha = pulse;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc((c + 0.5) * TILE_SIZE, (r + 0.5) * TILE_SIZE, 17, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+      }
+    }
+  }
+
+  _drawDrones(ctx, game) {
+    for (const d of game.drones) {
+      if (Math.abs(d.y - game.camera.y) > 700) continue;
+      if (d.telegraph > 0) {
+        ctx.strokeStyle = `rgba(239, 68, 68, ${(0.35 + d.telegraph * 0.65).toFixed(2)})`;
+        ctx.lineWidth = 1.5 + d.telegraph * 1.5;
+        ctx.beginPath();
+        ctx.moveTo(d.x, d.y);
+        ctx.lineTo(d.x + Math.cos(d.aimAngle) * 180, d.y + Math.sin(d.aimAngle) * 180);
+        ctx.stroke();
+      }
+      ctx.save();
+      ctx.translate(d.x, d.y);
+      ctx.fillStyle = '#1e293b';
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = d.telegraph > 0 ? '#fef08a' : '#ef4444';
+      ctx.beginPath();
+      ctx.arc(0, 0, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    for (const pr of game.droneProjectiles) {
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(pr.x, pr.y, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(pr.x, pr.y, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  _drawGeodeSprite(ctx, px, py, time) {
+    const cx = px + TILE_SIZE / 2;
+    const cy = py + TILE_SIZE / 2;
+    const glow = 0.35 + 0.25 * Math.sin(time * 4);
+    ctx.fillStyle = `rgba(192, 132, 252, ${glow.toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 17, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#4c1d95';
+    ctx.strokeStyle = '#e879f9';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#f5d0fe';
+    ctx.beginPath();
+    ctx.moveTo(cx - 5, cy - 4);
+    ctx.lineTo(cx, cy - 9);
+    ctx.lineTo(cx + 6, cy - 2);
+    ctx.lineTo(cx + 1, cy + 7);
+    ctx.lineTo(cx - 6, cy + 3);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  _drawUnstableSprite(ctx, px, py, time) {
+    const cx = px + TILE_SIZE / 2;
+    const cy = py + TILE_SIZE / 2;
+    const pulse = 0.5 + 0.5 * Math.sin(time * 9);
+    ctx.fillStyle = `rgba(253, 224, 71, ${(0.25 + pulse * 0.4).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 18, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = pulse > 0.5 ? '#fde047' : '#22d3ee';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 14);
+    ctx.lineTo(cx + 12, cy);
+    ctx.lineTo(cx, cy + 14);
+    ctx.lineTo(cx - 12, cy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  _drawCoreRelicSprite(ctx, px, py, time) {
+    const cx = px + TILE_SIZE / 2;
+    const cy = py + TILE_SIZE / 2;
+    const pulse = 0.5 + 0.5 * Math.sin(time * 4);
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 13 + pulse * 2, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#bae6fd';
+    ctx.fillRect(cx - 4, cy - 9, 8, 18);
   }
 
   _drawMineralSprite(ctx, px, py, m, time, hash) {
@@ -439,7 +705,6 @@ export class GameRenderer {
       ctx.fillStyle = m.accent;
       ctx.fillRect(cx - 9, cy - 4, 18, 4);
     } else if (m.shape === 'crystal') {
-      // Radioactive cluster
       ctx.beginPath();
       ctx.moveTo(cx, cy - 15);
       ctx.lineTo(cx + 7, cy - 3);
@@ -453,7 +718,6 @@ export class GameRenderer {
       ctx.fillStyle = m.accent;
       ctx.fillRect(cx - 2, cy - 10, 4, 14);
     } else {
-      // Faceted Gem / Diamond / Amazonite
       ctx.beginPath();
       ctx.moveTo(cx, cy - 14);
       ctx.lineTo(cx + 13, cy - 2);
@@ -513,7 +777,6 @@ export class GameRenderer {
       ctx.ellipse(cx + 4, cy - 2, 3, 4, -0.25, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      // Religious Artifact: radiant golden idol/star
       ctx.fillStyle = a.color;
       ctx.beginPath();
       for (let i = 0; i < 8; i++) {
@@ -537,10 +800,9 @@ export class GameRenderer {
     ctx.save();
     ctx.translate(p.x, p.y);
 
-    // Thruster flame underneath when flying
     if (p.thrusting && !p.drilling) {
-      const fLen = 12 + Math.random() * 11;
-      ctx.fillStyle = '#f97316';
+      const fLen = (p.inUpdraft ? 18 : 12) + Math.random() * 11;
+      ctx.fillStyle = p.inUpdraft ? '#06b6d4' : '#f97316';
       ctx.beginPath();
       ctx.moveTo(-10, 14);
       ctx.lineTo(-5, 14 + fLen);
@@ -549,7 +811,7 @@ export class GameRenderer {
       ctx.lineTo(5, 14 + fLen);
       ctx.lineTo(10, 14);
       ctx.fill();
-      ctx.fillStyle = '#fef08a';
+      ctx.fillStyle = p.inUpdraft ? '#cffafe' : '#fef08a';
       ctx.beginPath();
       ctx.moveTo(-8, 14);
       ctx.lineTo(-5, 14 + fLen * 0.6);
@@ -560,7 +822,6 @@ export class GameRenderer {
       ctx.fill();
     }
 
-    // Spinning drill cone oriented down, left, or right
     ctx.save();
     const wobble = p.drilling ? Math.sin(p.spinPhase) * 1.8 : 0;
     if (p.drillAngle === 'down') {
@@ -577,12 +838,10 @@ export class GameRenderer {
     }
     ctx.restore();
 
-    // Side treads
     ctx.fillStyle = '#1e293b';
     ctx.fillRect(-16, -2, 5, 17);
     ctx.fillRect(11, -2, 5, 17);
 
-    // Main pod chassis
     ctx.fillStyle = hullColor;
     ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = 2;
@@ -590,11 +849,9 @@ export class GameRenderer {
     ctx.fill();
     ctx.stroke();
 
-    // Top specular stripe
     ctx.fillStyle = 'rgba(255,255,255,0.22)';
     ctx.fillRect(-10, -13, 20, 5);
 
-    // Cockpit glass dome
     ctx.fillStyle = '#0ea5e9';
     ctx.strokeStyle = '#e2e8f0';
     ctx.lineWidth = 1.5;
@@ -602,11 +859,9 @@ export class GameRenderer {
     ctx.fill();
     ctx.stroke();
 
-    // Glint on cockpit
     ctx.fillStyle = 'rgba(255,255,255,0.65)';
     ctx.fillRect(-6, -6, 5, 3);
 
-    // Subtle Energy-Shield aura if tier 6 hull
     if (game.upgrades.hull >= 6) {
       ctx.strokeStyle = 'rgba(192, 132, 252, 0.7)';
       ctx.lineWidth = 2;
@@ -647,7 +902,6 @@ export class GameRenderer {
     const pulse = Math.sin(time * 6) * 4;
 
     if (boss.phase === 1) {
-      // Phase 1: Corporate Armored Mech (Mr. Natas)
       ctx.fillStyle = flash ? '#ffffff' : '#334155';
       ctx.strokeStyle = '#ef4444';
       ctx.lineWidth = 3;
@@ -655,7 +909,6 @@ export class GameRenderer {
       ctx.fill();
       ctx.stroke();
 
-      // Suit lapel & glowing red tie
       ctx.fillStyle = '#0f172a';
       ctx.fillRect(-20, 4, 40, 22);
       ctx.fillStyle = '#dc2626';
@@ -667,15 +920,12 @@ export class GameRenderer {
       ctx.closePath();
       ctx.fill();
 
-      // Menacing red visor eyes
       ctx.fillStyle = '#ef4444';
       ctx.fillRect(-22, -16, 44, 10);
       ctx.fillStyle = '#fef08a';
       ctx.fillRect(-14, -14, 8, 6);
       ctx.fillRect(6, -14, 8, 6);
     } else {
-      // Phase 2: True Demonic Form (menacing horned hell-lord)
-      // Pulsing hellfire aura
       const auraGrad = ctx.createRadialGradient(0, 0, boss.radius * 0.5, 0, 0, boss.radius * 1.9);
       auraGrad.addColorStop(0, 'rgba(239, 68, 68, 0.45)');
       auraGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
@@ -684,7 +934,6 @@ export class GameRenderer {
       ctx.arc(0, 0, boss.radius * 1.9, 0, Math.PI * 2);
       ctx.fill();
 
-      // Jagged bat-like hellfire wings
       ctx.fillStyle = flash ? '#fca5a5' : '#991b1b';
       ctx.strokeStyle = '#f97316';
       ctx.lineWidth = 2;
@@ -706,7 +955,6 @@ export class GameRenderer {
       ctx.fill();
       ctx.stroke();
 
-      // Demon skull/torso body
       ctx.fillStyle = flash ? '#f87171' : '#5b0e14';
       ctx.strokeStyle = '#fb923c';
       ctx.lineWidth = 3;
@@ -721,7 +969,6 @@ export class GameRenderer {
       ctx.fill();
       ctx.stroke();
 
-      // Curved obsidian horns
       ctx.fillStyle = '#18181b';
       ctx.strokeStyle = '#ef4444';
       ctx.lineWidth = 1.5;
@@ -739,7 +986,6 @@ export class GameRenderer {
       ctx.fill();
       ctx.stroke();
 
-      // Furious angled glowing eyes
       ctx.fillStyle = '#fef08a';
       ctx.beginPath();
       ctx.moveTo(-24, -14);
@@ -752,7 +998,6 @@ export class GameRenderer {
       ctx.closePath();
       ctx.fill();
 
-      // Jagged fanged maw
       ctx.fillStyle = '#090507';
       ctx.fillRect(-20, 10, 40, 14);
       ctx.fillStyle = '#fef3c7';
@@ -766,7 +1011,6 @@ export class GameRenderer {
       }
     }
 
-    // Floating Boss HP Bar
     const barW = 92;
     const pct = Math.max(0, boss.hp / boss.maxHp);
     ctx.fillStyle = 'rgba(0,0,0,0.75)';
@@ -776,7 +1020,6 @@ export class GameRenderer {
 
     ctx.restore();
 
-    // Boss Projectiles
     for (const pr of boss.projectiles) {
       ctx.fillStyle = '#f97316';
       ctx.beginPath();
@@ -814,23 +1057,71 @@ export class GameRenderer {
 
   _drawDepthIndicator(ctx, game) {
     const x = this.width - 14;
-    const topY = 82;
-    const barH = Math.min(200, this.height * 0.34);
+    const topY = 92;
+    const barH = Math.min(190, this.height * 0.32);
 
     ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
     ctx.fillRect(x - 3, topY, 6, barH);
 
-    // Bedrock marker
     const bedrockFrac = BEDROCK_ROW / WORLD_ROWS;
     ctx.fillStyle = '#ef4444';
     ctx.fillRect(x - 4, topY + bedrockFrac * barH, 8, 2);
 
-    // Player marker
     const rowFrac = Math.max(0, Math.min(1, game.player.y / (WORLD_ROWS * TILE_SIZE)));
     ctx.fillStyle = '#fbbf24';
     ctx.beginPath();
     ctx.arc(x, topY + rowFrac * barH, 4.5, 0, Math.PI * 2);
     ctx.fill();
+  }
+
+  _drawMiniMap(ctx, game) {
+    const cell = 3;
+    const w = WORLD_COLS * cell;
+    const rowsVisible = 56;
+    const h = rowsVisible * cell;
+    const x0 = this.width - w - 26;
+    const y0 = 92;
+
+    const pCol = Math.floor(game.player.x / TILE_SIZE);
+    const pRow = Math.max(0, Math.floor(game.player.y / TILE_SIZE));
+    const startR = Math.max(0, Math.min(WORLD_ROWS - rowsVisible, pRow - Math.floor(rowsVisible * 0.45)));
+
+    ctx.fillStyle = 'rgba(10, 14, 22, 0.85)';
+    ctx.fillRect(x0 - 4, y0 - 4, w + 8, h + 8);
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.6)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x0 - 4, y0 - 4, w + 8, h + 8);
+
+    for (let dr = 0; dr < rowsVisible; dr++) {
+      const r = startR + dr;
+      for (let c = 0; c < WORLD_COLS; c++) {
+        const s = game.world.getStructure(c, r);
+        const t = game.world.get(c, r);
+        if (s === 'updraft') {
+          ctx.fillStyle = '#22d3ee';
+        } else if (s === 'piton') {
+          ctx.fillStyle = '#e2e8f0';
+        } else if (t === TILE.EMPTY) {
+          ctx.fillStyle = '#0f172a';
+        } else if (t === TILE.LAVA || t === TILE.MAGMA_VENT) {
+          ctx.fillStyle = '#ea580c';
+        } else if (t === TILE.GEODE) {
+          ctx.fillStyle = '#e879f9';
+        } else if (t === TILE.UNSTABLE_ORE) {
+          ctx.fillStyle = '#fde047';
+        } else if (t === TILE.CORE_RELIC) {
+          ctx.fillStyle = '#38bdf8';
+        } else {
+          ctx.fillStyle = '#472a20';
+        }
+        ctx.fillRect(x0 + c * cell, y0 + dr * cell, cell, cell);
+      }
+    }
+
+    // Player indicator dot
+    const py = y0 + Math.max(0, Math.min(rowsVisible - 1, pRow - startR)) * cell;
+    ctx.fillStyle = '#4ade80';
+    ctx.fillRect(x0 + pCol * cell - 1, py - 1, cell + 2, cell + 2);
   }
 
   _roundRect(ctx, x, y, w, h, r) {

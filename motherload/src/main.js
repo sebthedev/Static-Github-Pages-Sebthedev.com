@@ -33,6 +33,11 @@ function bootstrap() {
         ui.openCargoModal();
       }
     },
+    onToggleMiniMap: () => {
+      game.showMiniMap = !game.showMiniMap;
+      const btn = document.getElementById('hud-map-btn');
+      if (btn) btn.classList.toggle('active', game.showMiniMap);
+    },
     onInteract: () => {
       if (!game.activeModal && game.nearBuilding) {
         game.openBuilding(game.nearBuilding.id);
@@ -43,15 +48,12 @@ function bootstrap() {
     },
   });
 
-  // Expose live engine hook for inspection and automated testing
   window.__MOTHERLOAD__ = { game, renderer, ui, controls, sound };
 
-  // Handle screen rotation & viewport resizes cleanly
   const onResize = () => renderer.resize();
   window.addEventListener('resize', onResize);
   window.addEventListener('orientationchange', () => setTimeout(onResize, 120));
 
-  // Register PWA Service Worker with automatic seamless updates (especially for iOS standalone PWAs)
   if ('serviceWorker' in navigator) {
     const hadController = Boolean(navigator.serviceWorker.controller);
     let reloadedForUpdate = false;
@@ -80,7 +82,6 @@ function bootstrap() {
     });
   }
 
-  // Main animation loop
   let lastTs = performance.now();
   function frame(ts) {
     const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));

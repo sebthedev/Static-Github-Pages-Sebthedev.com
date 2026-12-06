@@ -4,10 +4,11 @@ import {
   BEDROCK_ROW,
   HELL_START_ROW,
   FEET_PER_TILE,
+  GAME_MODES,
   TILE,
   MINERALS,
   ARTIFACTS,
-  SOIL_STRATA,
+  BIOMES,
   BUILDINGS,
   isBuildingFoundation,
 } from './constants.js';
@@ -25,13 +26,16 @@ export function mulberry32(seed) {
 }
 
 export class World {
-  constructor(seed = Math.floor(Math.random() * 2147483647)) {
+  constructor(seed = Math.floor(Math.random() * 2147483647), mode = GAME_MODES.EVOLVED) {
     this.seed = seed >>> 0;
+    this.mode = mode;
     this.cols = WORLD_COLS;
     this.rows = WORLD_ROWS;
     this.tiles = new Uint8Array(this.cols * this.rows);
     this.baseTiles = new Uint8Array(this.cols * this.rows);
-    this.diffs = new Map(); // idx -> tile value (compact save diff)
+    this.diffs = new Map();       // idx -> tile value
+    this.structures = new Map();  // idx -> 'updraft' | 'piton'
+    this.initialDrones = [];      // { id, col, row, minCol, maxCol }
     this.generate();
   }
 
@@ -63,30 +67,59 @@ export class World {
     }
   }
 
-  getStratum(row) {
+  getStructure(c, r) {
+    if (!this.inBounds(c, r)) return null;
+    return this.structures.get(this.idx(c, r)) || null;
+  }
+
+  setStructure(c, r, kind) {
+    if (!this.inBounds(c, r)) return;
+    const i = this.idx(c, r);
+    if (!kind) this.structures.delete(i);
+    else this.structures.set(i, kind);
+  }
+
+  getBiome(row) {
     const depthFt = Math.max(0, (row + 1) * FEET_PER_TILE);
-    for (const s of SOIL_STRATA) {
-      if (depthFt <= s.maxDepth) return s;
+    for (const b of BIOMES) {
+      if (depthFt <= b.maxDepth) return b;
     }
-    return SOIL_STRATA[SOIL_STRATA.length - 1];
+    return BIOMES[BIOMES.length - 1];
+  }
+
+  getStratum(row) {
+    return this.getBiome(row);
   }
 
   getTileHardness(c, r) {
     const t = this.get(c, r);
-    const stratum = this.getStratum(r);
-    if (t === TILE.BOULDER || t === TILE.BEDROCK || t === TILE.HELLSTONE || t === TILE.FOUNDATION) return Infinity;
+    const biome = this.getBiome(r);
+    if (
+      t === TILE.BOULDER ||
+      t === TILE.BEDROCK ||
+      t === TILE.HELLSTONE ||
+      t === TILE.FOUNDATION ||
+      t === TILE.MAGMA_VENT
+    ) {
+      return Infinity;
+    }
     if (t === TILE.EMPTY) return 0;
-    if (t === TILE.LAVA || t === TILE.GAS) return stratum.hardness * 0.9;
-    if (t >= TILE.DIAMOND && t <= TILE.AMAZONITE) return stratum.hardness * 1.35;
-    if (t >= TILE.IRONIUM) return stratum.hardness * 1.1;
-    return stratum.hardness;
+    if (t === TILE.LAVA || t === TILE.GAS) return biome.hardness * 0.9;
+    if (t === TILE.GEODE || t === TILE.UNSTABLE_ORE || t === TILE.CORE_RELIC) {
+      return biome.hardness * 1.25;
+    }
+    if (t >= TILE.DIAMOND && t <= TILE.AMAZONITE) return biome.hardness * 1.35;
+    if (t >= TILE.IRONIUM) return biome.hardness * 1.1;
+    return biome.hardness;
   }
 
   generate() {
     const rand = mulberry32(this.seed);
+    const isEvolved = this.mode === GAME_MODES.EVOLVED;
     this.tiles.fill(TILE.DIRT);
+    this.structures.clear();
+    this.initialDrones = [];
 
-    // Smooth noise helper for cave pockets & mineral veins
     const mineralList = Object.values(MINERALS);
     const artifactList = Object.values(ARTIFACTS);
 
@@ -100,20 +133,23 @@ export class World {
           continue;
         }
 
-        // Shallow opening rows: friendly early ironium/bronzium so first runs feel rewarding!
         const roll = rand();
 
-        // 1. Natural empty caverns (more common deeper down, never row 1)
-        const emptyChance = r < 3 ? 0.0 : Math.min(0.14, 0.03 + (depthFt / 7200) * 0.09);
+        // 1. Natural empty caverns (larger in Crystal Caverns & Pressurized Vaults in Evolved)
+        let emptyChance = r < 3 ? 0.0 : Math.min(0.14, 0.03 + (depthFt / 7200) * 0.09);
+        if (isEvolved && ((depthFt >= 1400 && depthFt < 2800) || (depthFt >= 4300 && depthFt < 5800))) {
+          emptyChance += 0.04;
+        }
         if (roll < emptyChance) {
           this.tiles[this.idx(c, r)] = TILE.EMPTY;
           continue;
         }
 
-        // 2. Hazards: Boulders (from 200 ft), Lava (from 3,100 ft), Gas (from 4,500 ft)
-        const boulderChance = depthFt < 180 ? 0 : Math.min(0.085, 0.015 + (depthFt / 7200) * 0.065);
-        const lavaChance = depthFt < 3100 ? 0 : Math.min(0.09, ((depthFt - 3100) / 4100) * 0.085);
-        const gasChance = depthFt < 4500 ? 0 : Math.min(0.055, ((depthFt - 4500) / 2700) * 0.05);
+        // 2. Hazards: Boulders, Lava, Gas, and Evolved Magma Vents
+        const boulderChance = depthFt < 180 ? 0 : Math.min(0.08, 0.015 + (depthFt / 7200) * 0.06);
+        const lavaChance = depthFt < 2900 ? 0 : Math.min(0.08, ((depthFt - 2900) / 4300) * 0.075);
+        const gasChance = depthFt < 4350 ? 0 : Math.min(0.05, ((depthFt - 4350) / 2850) * 0.045);
+        const ventChance = isEvolved && depthFt >= 2850 && depthFt < 5600 ? 0.012 : 0;
 
         const hazRoll = rand();
         if (hazRoll < boulderChance) {
@@ -128,8 +164,24 @@ export class World {
           this.tiles[this.idx(c, r)] = TILE.GAS;
           continue;
         }
+        if (hazRoll < boulderChance + lavaChance + gasChance + ventChance) {
+          this.tiles[this.idx(c, r)] = TILE.MAGMA_VENT;
+          continue;
+        }
 
-        // 3. Rare Artifacts (very rare instant-cash bonuses)
+        // 3. Evolved Special Nodes: Geodes (1400-5200 ft) & Unstable Veins (1500-6900 ft)
+        if (isEvolved) {
+          if (depthFt >= 1400 && depthFt <= 5200 && rand() < 0.009) {
+            this.tiles[this.idx(c, r)] = TILE.GEODE;
+            continue;
+          }
+          if (depthFt >= 1550 && depthFt <= 6900 && rand() < 0.0055) {
+            this.tiles[this.idx(c, r)] = TILE.UNSTABLE_ORE;
+            continue;
+          }
+        }
+
+        // 4. Rare Artifacts (instant cash + score bonuses)
         if (rand() < 0.0028) {
           const eligibleArt = artifactList.filter(
             (a) => depthFt >= a.minDepth && depthFt <= a.maxDepth
@@ -141,8 +193,8 @@ export class World {
           }
         }
 
-        // 4. Minerals based on depth-weighted bell curves
-        const mineralDensity = Math.min(0.32, 0.17 + (depthFt / 7200) * 0.14);
+        // 5. Minerals based on depth-weighted bell curves
+        const mineralDensity = Math.min(0.31, 0.175 + (depthFt / 7200) * 0.13);
         if (rand() < mineralDensity) {
           const picked = this.pickMineralForDepth(depthFt, rand, mineralList);
           if (picked !== null) {
@@ -155,58 +207,74 @@ export class World {
       }
     }
 
-    // Carve a few organic small caves (2-3 tiles wide) for authentic subterranean pockets
-    const numCaves = 110;
+    // Carve organic caves (and wider horizontal vaults in Pressurized Vaults for Sentinel Drones)
+    const numCaves = isEvolved ? 130 : 110;
     for (let i = 0; i < numCaves; i++) {
       const cr = 8 + Math.floor(rand() * (BEDROCK_ROW - 20));
-      const cc = 2 + Math.floor(rand() * (this.cols - 4));
-      const w = 1 + Math.floor(rand() * 3);
-      const h = 1 + Math.floor(rand() * 2);
+      const depthFt = (cr + 1) * FEET_PER_TILE;
+      const cc = 2 + Math.floor(rand() * (this.cols - 7));
+      const isVault = isEvolved && depthFt >= 4300 && depthFt < 5800 && rand() < 0.45;
+      const w = isVault ? 5 + Math.floor(rand() * 3) : 1 + Math.floor(rand() * 3);
+      const h = isVault ? 2 : 1 + Math.floor(rand() * 2);
+
       for (let dr = 0; dr < h; dr++) {
         for (let dc = 0; dc < w; dc++) {
-          if (rand() < 0.75) {
+          if (isVault || rand() < 0.78) {
             this.tiles[this.idx(cc + dc, cr + dr)] = TILE.EMPTY;
           }
         }
       }
+
+      // Spawn patrolling Core Sentinel Drone in Pressurized Vault chambers (Evolved Mode)
+      if (isVault && this.initialDrones.length < 12) {
+        this.initialDrones.push({
+          id: `drone_${i}`,
+          col: cc + Math.floor(w / 2),
+          row: cr,
+          minCol: cc,
+          maxCol: cc + w - 1,
+        });
+      }
     }
 
-    // Seed guaranteed friendly starter veins right beneath the surface (rows 2..12)
-    // so the player immediately hits Ironium & Bronzium in the first 30 seconds!
-    for (let i = 0; i < 16; i++) {
+    // Place 4 rare Core Relics in the Abyssal Core (5,900 - 7,000 ft) in Evolved Mode
+    if (isEvolved) {
+      for (let k = 0; k < 4; k++) {
+        const rr = Math.floor((5900 + k * 280 + rand() * 140) / FEET_PER_TILE);
+        const rc = 3 + Math.floor(rand() * (this.cols - 6));
+        if (rr < BEDROCK_ROW - 2) {
+          this.tiles[this.idx(rc, rr)] = TILE.CORE_RELIC;
+        }
+      }
+    }
+
+    // Seed guaranteed starter veins near surface so player can make early Mars Bronze alloys!
+    for (let i = 0; i < 18; i++) {
       const sc = 2 + Math.floor(rand() * (this.cols - 4));
       const sr = 2 + Math.floor(rand() * 10);
-      this.tiles[this.idx(sc, sr)] = rand() < 0.6 ? TILE.IRONIUM : TILE.BRONZIUM;
+      this.tiles[this.idx(sc, sr)] = rand() < 0.55 ? TILE.IRONIUM : TILE.BRONZIUM;
     }
 
-    // Row BEDROCK_ROW (576 = 7,200 ft): Impenetrable Bedrock barrier with hidden breach on the far right!
+    // Row BEDROCK_ROW (576 = 7,200 ft): Impenetrable Bedrock with far-right breach
     for (let c = 0; c < this.cols; c++) {
       this.tiles[this.idx(c, BEDROCK_ROW)] = TILE.BEDROCK;
     }
-    // Hidden 3-tile breach on the far right (cols 29..31) — classic Motherload secret!
     for (let c = this.cols - 5; c <= this.cols - 3; c++) {
       this.tiles[this.idx(c, BEDROCK_ROW)] = TILE.DIRT;
-      // Clear a couple tiles right above it so it's findable without boulders blocking
       if (this.tiles[this.idx(c, BEDROCK_ROW - 1)] === TILE.BOULDER) {
         this.tiles[this.idx(c, BEDROCK_ROW - 1)] = TILE.AMAZONITE;
       }
     }
 
-    // Hell Boss Chamber: rows HELL_START_ROW (577) .. WORLD_ROWS - 1 (601)
-    // Hollow arena surrounded by indestructible HELLSTONE walls and a solid HELLSTONE floor
+    // Hell Boss Chamber: rows 577..601
     for (let r = HELL_START_ROW; r < this.rows; r++) {
       for (let c = 0; c < this.cols; c++) {
         const isWall = c === 0 || c === this.cols - 1 || r >= this.rows - 2;
         const isCeiling = r === HELL_START_ROW && !(c >= this.cols - 5 && c <= this.cols - 3);
-        if (isWall || isCeiling) {
-          this.tiles[this.idx(c, r)] = TILE.HELLSTONE;
-        } else {
-          this.tiles[this.idx(c, r)] = TILE.EMPTY;
-        }
+        this.tiles[this.idx(c, r)] = isWall || isCeiling ? TILE.HELLSTONE : TILE.EMPTY;
       }
     }
 
-    // A couple tactical stone ledges inside the Hell arena for vertical cover/positioning
     for (let c = 7; c <= 11; c++) {
       this.tiles[this.idx(c, this.rows - 7)] = TILE.HELLSTONE;
     }
@@ -214,7 +282,6 @@ export class World {
       this.tiles[this.idx(c, this.rows - 7)] = TILE.HELLSTONE;
     }
 
-    // Snapshot baseTiles for compact diff saving
     this.baseTiles.set(this.tiles);
     this.diffs.clear();
   }
@@ -227,15 +294,13 @@ export class World {
         weights.push(0);
         continue;
       }
-      // Bell-like triangular affinity centered on peakDepth
       const halfSpan = Math.max(400, (m.maxDepth - m.minDepth) * 0.55);
       const dist = Math.abs(depthFt - m.peakDepth);
       const w = Math.max(0.06, 1 - dist / halfSpan);
-      // Slight scarcity for ultra-high value gems so economy pacing stays crisp
       const rarityFactor =
         m.id === TILE.AMAZONITE ? 0.35 :
-        m.id === TILE.DIAMOND ? 0.5 :
-        m.id === TILE.RUBY ? 0.68 :
+        m.id === TILE.DIAMOND ? 0.52 :
+        m.id === TILE.RUBY ? 0.7 :
         1.0;
       const finalW = w * rarityFactor;
       weights.push(finalW);
@@ -250,7 +315,6 @@ export class World {
     return mineralList[0].id;
   }
 
-  // Trigger a Marsquake: reshuffles a portion of tiles outside a safe bubble around the player
   triggerEarthquake(playerCol, playerRow) {
     const rand = mulberry32((this.seed ^ Date.now()) >>> 0);
     const mineralList = Object.values(MINERALS);
@@ -259,18 +323,25 @@ export class World {
     for (let r = 3; r < BEDROCK_ROW - 1; r++) {
       const depthFt = (r + 1) * FEET_PER_TILE;
       for (let c = 0; c < this.cols; c++) {
-        // Protect a generous radius around player so earthquakes feel tense without cheap instakills
         if (Math.abs(c - playerCol) <= 4 && Math.abs(r - playerRow) <= 4) continue;
-        // Only mutate ~14% of distant tiles to partially shift caves and refresh ores
-        if (rand() > 0.14) continue;
+        // Never collapse tiles containing player-engineered Updrafts or Pitons!
+        if (this.structures.has(this.idx(c, r))) continue;
+        if (rand() > 0.12) continue;
 
         const cur = this.get(c, r);
-        if (cur === TILE.BEDROCK || cur === TILE.HELLSTONE || cur === TILE.FOUNDATION) continue;
+        if (
+          cur === TILE.BEDROCK ||
+          cur === TILE.HELLSTONE ||
+          cur === TILE.FOUNDATION ||
+          cur === TILE.MAGMA_VENT ||
+          cur === TILE.CORE_RELIC
+        ) {
+          continue;
+        }
 
         if (cur === TILE.EMPTY) {
-          // Some distant tunnels collapse back into dirt or fresh ore
-          if (rand() < 0.25) {
-            const m = rand() < 0.35 ? this.pickMineralForDepth(depthFt, rand, mineralList) : TILE.DIRT;
+          if (rand() < 0.2) {
+            const m = rand() < 0.38 ? this.pickMineralForDepth(depthFt, rand, mineralList) : TILE.DIRT;
             this.set(c, r, m || TILE.DIRT);
             changed++;
           }
@@ -282,7 +353,7 @@ export class World {
               this.set(c, r, m);
               changed++;
             }
-          } else if (rr < 0.22 && depthFt > 300) {
+          } else if (rr < 0.21 && depthFt > 300) {
             this.set(c, r, TILE.BOULDER);
             changed++;
           }
@@ -290,15 +361,6 @@ export class World {
       }
     }
     return changed;
-  }
-
-  serializeDiffs() {
-    // Store as flat array [idx, val, idx, val, ...] for ultra-compact JSON
-    const out = [];
-    for (const [k, v] of this.diffs.entries()) {
-      out.push(k, v);
-    }
-    return out;
   }
 
   restoreShopFoundations() {
@@ -310,6 +372,22 @@ export class World {
         this.diffs.delete(i);
       }
     }
+  }
+
+  serializeDiffs() {
+    const out = [];
+    for (const [k, v] of this.diffs.entries()) {
+      out.push(k, v);
+    }
+    return out;
+  }
+
+  serializeStructures() {
+    const out = [];
+    for (const [k, v] of this.structures.entries()) {
+      out.push(k, v);
+    }
+    return out;
   }
 
   applyDiffs(flatArr) {
@@ -327,7 +405,18 @@ export class World {
         }
       }
     }
-    // Always ensure cells directly underneath surface shops are intact foundations
     this.restoreShopFoundations();
+  }
+
+  applyStructures(flatArr) {
+    this.structures.clear();
+    if (!Array.isArray(flatArr)) return;
+    for (let i = 0; i < flatArr.length - 1; i += 2) {
+      const idx = flatArr[i];
+      const val = flatArr[i + 1];
+      if (idx >= 0 && idx < this.tiles.length && (val === 'updraft' || val === 'piton')) {
+        this.structures.set(idx, val);
+      }
+    }
   }
 }

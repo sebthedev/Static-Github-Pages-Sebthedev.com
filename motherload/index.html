@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Motherload" />
-  <title>Motherload — Mars Mining Pod</title>
+  <title>Motherload: Deep Core — Mars Mining Pod</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
@@ -25,17 +25,18 @@
           <span id="hud-cash" class="hud-value">$100</span>
         </div>
         <div class="hud-stat depth-stat">
-          <span class="hud-label">DEPTH</span>
+          <span id="hud-biome" class="hud-label">DEEP CORE</span>
           <span id="hud-depth" class="hud-value">SURFACE</span>
         </div>
         <div class="hud-stat score-stat">
           <span class="hud-label">SCORE</span>
           <span id="hud-score" class="hud-value">0</span>
         </div>
-        <button id="hud-cargo-btn" class="hud-pill" title="Cargo Bay (I)">
+        <button id="hud-cargo-btn" class="hud-pill" title="Cargo Bay & Alloys (I)">
           <span class="hud-label">CARGO</span>
-          <span id="hud-cargo-text" class="hud-value">0/7</span>
+          <span id="hud-cargo-text" class="hud-value">0/8</span>
         </button>
+        <button id="hud-map-btn" class="hud-icon-btn" aria-label="Toggle Shaft Radar" title="Shaft Radar (V)">⌖</button>
         <button id="hud-menu-btn" class="hud-icon-btn" aria-label="Settings and Menu">⚙</button>
       </div>
 
@@ -45,17 +46,32 @@
           <div class="meter-track">
             <div id="bar-fuel-fill" class="meter-fill fuel" style="width:100%"></div>
           </div>
-          <span id="bar-fuel-val" class="meter-num">10.0/10L</span>
+          <span id="bar-fuel-val" class="meter-num">14.0/14L</span>
         </div>
         <div class="meter-box">
           <span class="meter-tag hull-tag">HULL</span>
           <div class="meter-track">
             <div id="bar-hull-fill" class="meter-fill hull" style="width:100%"></div>
           </div>
-          <span id="bar-hull-val" class="meter-num">10/10</span>
+          <span id="bar-hull-val" class="meter-num">20/20</span>
+        </div>
+      </div>
+
+      <div id="hud-heat-row" class="hud-row hud-meters hidden" style="margin-top:4px">
+        <div class="meter-box">
+          <span class="meter-tag heat-tag">HEAT</span>
+          <div class="meter-track">
+            <div id="bar-heat-fill" class="meter-fill heat" style="width:0%"></div>
+          </div>
+          <span id="bar-heat-val" class="meter-num">0%</span>
         </div>
       </div>
     </header>
+
+    <!-- Unstable Vein Surge Banner -->
+    <div id="surge-banner" class="surge-banner hidden">
+      <span id="surge-text">⚡ UNSTABLE VEIN x2.5</span>
+    </div>
 
     <!-- Emergency Fuel Empty Alert -->
     <div id="fuel-alert" class="fuel-alert hidden">
@@ -69,16 +85,14 @@
     </div>
 
     <!-- Subtle Version Badge -->
-    <div id="version-badge" class="version-badge" aria-label="App Version">v7</div>
+    <div id="version-badge" class="version-badge" aria-label="App Version">v8</div>
 
     <!-- Mobile Touch Controls Layer -->
     <div id="touch-controls">
-      <!-- Left: Consumable Quick Bar -->
       <div class="control-left">
         <div id="consumable-bar" class="consumable-bar"></div>
       </div>
 
-      <!-- Right: Single All-Direction Thumbstick (default) or 4-Way D-Pad -->
       <div class="control-right">
         <div id="stick-zone" class="stick-zone" aria-label="Movement Joystick">
           <div class="stick-ring">
@@ -130,19 +144,34 @@
       <div class="title-card">
         <div class="title-badge">MARS MINING CORPORATION</div>
         <h1 class="game-title">MOTHERLOAD</h1>
-        <p class="title-sub">Classic Martian Drilling Simulation • Offline PWA</p>
-        <div class="title-actions">
-          <button id="btn-continue" class="shop-btn primary full-span hidden">CONTINUE EXPEDITION</button>
-          <button id="btn-new-game" class="shop-btn accent full-span">START NEW GAME</button>
-          <button id="btn-install-pwa" class="shop-btn full-span hidden">INSTALL APP TO PHONE</button>
+        <p class="title-sub">Deep Core Edition • 100% Offline PWA</p>
+
+        <div class="mode-switcher" role="tablist" aria-label="Game Mode">
+          <button id="mode-evolved-btn" class="mode-tab active" role="tab">Deep Core</button>
+          <button id="mode-classic-btn" class="mode-tab" role="tab">Classic 2004</button>
         </div>
-        <div class="title-tips">
-          Dig <strong>Down, Left, or Right</strong> (never up). Haul minerals to the surface, upgrade your rig, watch your fuel, and discover what lies beneath 7,200 ft.
+        <div id="mode-desc" class="mode-desc"></div>
+
+        <div class="title-actions">
+          <button id="btn-continue" class="shop-btn primary full-span hidden">CONTINUE DEEP CORE</button>
+          <button id="btn-new-game" class="shop-btn accent full-span">NEW DEEP CORE RUN</button>
+          <button id="btn-install-pwa" class="shop-btn full-span hidden">INSTALL APP TO PHONE</button>
         </div>
       </div>
     </div>
 
-    <!-- Game Over Overlay -->
+    <!-- Evolved Mode Salvage Recovery Overlay -->
+    <div id="salvage-overlay" class="overlay-screen hidden">
+      <div class="title-card">
+        <div class="title-badge danger">MARS RECOVERY DRONE</div>
+        <h2 class="gameover-title" style="color:#fbbf24">RIG RECOVERED</h2>
+        <p id="salvage-reason" class="gameover-reason"></p>
+        <div id="salvage-stats" class="gameover-stats"></div>
+        <button id="btn-salvage-resume" class="shop-btn primary full-span">RESUME EXPEDITION</button>
+      </div>
+    </div>
+
+    <!-- Classic Mode Game Over Overlay -->
     <div id="gameover-overlay" class="overlay-screen hidden">
       <div class="title-card gameover-card">
         <div class="title-badge danger">POD DESTROYED</div>
