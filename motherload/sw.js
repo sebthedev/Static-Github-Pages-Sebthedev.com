@@ -1,4 +1,4 @@
-const CACHE_NAME = 'motherload-pwa-v5';
+const CACHE_NAME = 'motherload-pwa-v6';
 
 const APP_SHELL = [
   './',
@@ -41,43 +41,53 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// Network-first with short timeout fallback to cache:
+// - Online: always gets fresh updates immediately on first open
+// - Offline or flaky signal: falls back cleanly to pre-cached app shell
+function fetchWithTimeout(request, ms = 2200) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timeout')), ms);
+    fetch(request, { cache: 'no-cache' })
+      .then((res) => {
+        clearTimeout(timer);
+        resolve(res);
+      })
+      .catch((err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+  });
+}
+
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Navigation requests (home-screen launches offline) always serve cached index.html if offline
   if (event.request.mode === 'navigate') {
     event.respondWith(
-      caches.match('./index.html', { ignoreSearch: true }).then((cached) => {
-        const net = fetch(event.request)
-          .then((res) => {
-            if (res && res.status === 200) {
-              const clone = res.clone();
-              caches.open(CACHE_NAME).then((c) => c.put('./index.html', clone));
-            }
-            return res;
-          })
-          .catch(() => cached);
-        return cached || net;
-      })
+      fetchWithTimeout(event.request)
+        .then((res) => {
+          if (res && res.status === 200) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put('./index.html', clone));
+          }
+          return res;
+        })
+        .catch(() => caches.match('./index.html', { ignoreSearch: true }))
     );
     return;
   }
 
-  // Cache-first with background refresh for all static assets
   event.respondWith(
-    caches.match(event.request, { ignoreSearch: true }).then((cached) => {
-      const net = fetch(event.request)
-        .then((res) => {
-          if (res && res.status === 200 && res.type === 'basic') {
-            const clone = res.clone();
-            caches.open(CACHE_NAME).then((c) => c.put(event.request, clone));
-          }
-          return res;
-        })
-        .catch(() => cached);
-      return cached || net;
-    })
+    fetchWithTimeout(event.request)
+      .then((res) => {
+        if (res && res.status === 200 && res.type === 'basic') {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(event.request, clone));
+        }
+        return res;
+      })
+      .catch(() => caches.match(event.request, { ignoreSearch: true }))
   );
 });

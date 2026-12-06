@@ -285,13 +285,27 @@ body {
   white-space: nowrap;
 }
 
+.version-badge {
+  position: absolute;
+  left: calc(10px + var(--safe-left));
+  bottom: calc(5px + var(--safe-bottom));
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: rgba(248, 250, 252, 0.5);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+  pointer-events: none;
+  z-index: 12;
+}
+
 /* ---- Touch Controls ---- */
 #touch-controls {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  padding: 0 calc(16px + var(--safe-right)) calc(18px + var(--safe-bottom)) calc(16px + var(--safe-left));
+  padding: 0 calc(16px + var(--safe-right)) calc(22px + var(--safe-bottom)) calc(16px + var(--safe-left));
   display: flex;
   justify-content: space-between;
   align-items: flex-end;

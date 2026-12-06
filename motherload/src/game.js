@@ -18,6 +18,7 @@ import {
   isMineralTile,
   isArtifactTile,
   isSolidTile,
+  isBuildingFoundation,
   formatMoney,
 } from './constants.js';
 import { World } from './world.js';
@@ -349,7 +350,7 @@ export class MotherloadGame {
     if (this.isOnSurface() && p.onGround && !p.drilling) {
       const col = p.x / TILE_SIZE;
       for (const b of BUILDINGS) {
-        if (col >= b.colStart - 0.1 && col <= b.colEnd + 0.9) {
+        if (col >= b.colStart && col <= b.colEnd + 1) {
           this.nearBuilding = b;
           break;
         }
@@ -444,7 +445,8 @@ export class MotherloadGame {
     // Fuel consumption (no burn while parked on surface)
     if (!this.isOnSurface() && p.fuel > 0) {
       const idleBurn = 0.032;
-      const thrustBurn = thrustInput ? (0.42 * Math.pow(massRatio, 0.35)) : 0;
+      // Reduced flying fuel burn by 25% (0.42 -> 0.315) for smoother deep-mining runs
+      const thrustBurn = thrustInput ? (0.315 * Math.pow(massRatio, 0.35)) : 0;
       const driveBurn = Math.abs(horizInput) > 0.1 ? 0.11 : 0;
       p.fuel = Math.max(0, p.fuel - (idleBurn + thrustBurn + driveBurn) * dt);
     }
@@ -606,7 +608,7 @@ export class MotherloadGame {
       }
       return;
     }
-    if (t === TILE.FOUNDATION) {
+    if (t === TILE.FOUNDATION || isBuildingFoundation(col, row)) {
       if (this.clankCooldown <= 0) {
         this.sound.playClank();
         this.spawnFloatingText(this.player.x, this.player.y - 26, 'Shop Foundation!', '#94a3b8');

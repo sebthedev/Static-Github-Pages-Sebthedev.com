@@ -1,5 +1,6 @@
 // Core game tables faithfully modeled on XGen Studios' Motherload (2004)
 
+export const APP_VERSION = 'v6';
 export const WORLD_COLS = 34;
 export const SURFACE_ROW = 0;       // Row 0 is the first underground soil row; y < 0 is sky/surface
 export const BEDROCK_ROW = 576;     // 576 * 12.5 = 7,200 ft

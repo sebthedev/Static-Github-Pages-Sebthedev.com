@@ -1,4 +1,5 @@
 import {
+  APP_VERSION,
   MINERALS,
   UPGRADES,
   CONSUMABLES,
@@ -57,6 +58,8 @@ export class GameUI {
     };
 
     this._lastConsumableSig = '';
+    const vBadge = document.getElementById('version-badge');
+    if (vBadge) vBadge.textContent = APP_VERSION;
     this._bindEvents();
     this.applyControlMode();
     this._refreshTitleScreen();
@@ -525,7 +528,7 @@ export class GameUI {
 
     const s = this.settings;
     const swReady = 'serviceWorker' in navigator && Boolean(navigator.serviceWorker.controller);
-    this.els.modalTitle.textContent = 'Pod Console & Settings';
+    this.els.modalTitle.textContent = `Pod Console (${APP_VERSION})`;
     this.els.modalSubtitle.textContent = `Max Depth: -${this.game.maxDepthFt.toLocaleString()} ft  •  Sold: ${this.game.mineralsSoldCount} ores  •  ${swReady ? 'Offline Ready' : 'Caching...'}`;
 
     this.els.modalBody.innerHTML = `
