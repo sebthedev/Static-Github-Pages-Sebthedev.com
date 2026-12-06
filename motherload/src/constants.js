@@ -1,6 +1,6 @@
 // Core game tables for Motherload: Deep Core (Evolved) & Classic 2004 Mode
 
-export const APP_VERSION = 'v9';
+export const APP_VERSION = 'v8';
 export const WORLD_COLS = 34;
 export const SURFACE_ROW = 0;       // Row 0 is first underground row; y < 0 is sky/surface
 export const BEDROCK_ROW = 576;     // 576 * 12.5 = 7,200 ft
