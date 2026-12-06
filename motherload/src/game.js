@@ -25,9 +25,9 @@ import { World } from './world.js';
 import { NatasBoss } from './boss.js';
 import { saveGame, loadGame, clearSavedGame } from './save.js';
 
-const GRAVITY = 410;          // px/s^2 downward Martian gravity
-const MAX_FALL_SPEED = 540;   // terminal velocity px/s
-const SAFE_LAND_SPEED = 240;  // landing faster than this causes hull fall damage
+const GRAVITY = 350;          // px/s^2 downward Martian gravity
+const MAX_FALL_SPEED = 375;   // capped terminal velocity px/s for readable mobile descents
+const SAFE_LAND_SPEED = 265;  // landing faster than this causes hull fall damage
 const POD_HALF_W = 15;
 const POD_HALF_H = 16;
 
@@ -418,7 +418,7 @@ export class MotherloadGame {
 
     // Vertical forces: Gravity + Upward Thruster
     if (thrustInput) {
-      const liftAccel = (660 * engineScale) / Math.pow(massRatio, 0.42);
+      const liftAccel = (600 * engineScale) / Math.pow(massRatio, 0.42);
       p.vy -= liftAccel * dt;
       const maxRiseSpeed = -(210 + (engineHP - 150) * 1.9) / Math.pow(massRatio, 0.32);
       if (p.vy < maxRiseSpeed) p.vy = maxRiseSpeed;
@@ -514,7 +514,7 @@ export class MotherloadGame {
         // Fall damage check!
         if (prevVy > SAFE_LAND_SPEED) {
           const excess = prevVy - SAFE_LAND_SPEED;
-          const dmg = Math.max(1, Math.round(Math.pow(excess / 34, 1.55) * 2.4));
+          const dmg = Math.max(1, Math.round(Math.pow(excess / 42, 1.45) * 2.2));
           this.damagePlayer(dmg, `Hard Landing (-${dmg} HP)`, false);
         }
         p.vy = 0;
