@@ -8,6 +8,8 @@ import {
   MINERALS,
   ARTIFACTS,
   SOIL_STRATA,
+  BUILDINGS,
+  isBuildingFoundation,
 } from './constants.js';
 
 // Mulberry32 deterministic PRNG
@@ -72,7 +74,7 @@ export class World {
   getTileHardness(c, r) {
     const t = this.get(c, r);
     const stratum = this.getStratum(r);
-    if (t === TILE.BOULDER || t === TILE.BEDROCK || t === TILE.HELLSTONE) return Infinity;
+    if (t === TILE.BOULDER || t === TILE.BEDROCK || t === TILE.HELLSTONE || t === TILE.FOUNDATION) return Infinity;
     if (t === TILE.EMPTY) return 0;
     if (t === TILE.LAVA || t === TILE.GAS) return stratum.hardness * 0.9;
     if (t >= TILE.DIAMOND && t <= TILE.AMAZONITE) return stratum.hardness * 1.35;
@@ -92,9 +94,9 @@ export class World {
       const depthFt = (r + 1) * FEET_PER_TILE;
 
       for (let c = 0; c < this.cols; c++) {
-        // Keep the top row mostly solid dirt so surface buildings sit cleanly on ground
+        // Row 0: reinforced foundation under surface shops, normal dirt elsewhere
         if (r === 0) {
-          this.tiles[this.idx(c, r)] = TILE.DIRT;
+          this.tiles[this.idx(c, r)] = isBuildingFoundation(c, r) ? TILE.FOUNDATION : TILE.DIRT;
           continue;
         }
 
@@ -263,7 +265,7 @@ export class World {
         if (rand() > 0.14) continue;
 
         const cur = this.get(c, r);
-        if (cur === TILE.BEDROCK || cur === TILE.HELLSTONE) continue;
+        if (cur === TILE.BEDROCK || cur === TILE.HELLSTONE || cur === TILE.FOUNDATION) continue;
 
         if (cur === TILE.EMPTY) {
           // Some distant tunnels collapse back into dirt or fresh ore
@@ -299,19 +301,33 @@ export class World {
     return out;
   }
 
+  restoreShopFoundations() {
+    for (const b of BUILDINGS) {
+      for (let c = b.colStart; c <= b.colEnd; c++) {
+        const i = this.idx(c, 0);
+        this.tiles[i] = TILE.FOUNDATION;
+        this.baseTiles[i] = TILE.FOUNDATION;
+        this.diffs.delete(i);
+      }
+    }
+  }
+
   applyDiffs(flatArr) {
     this.tiles.set(this.baseTiles);
     this.diffs.clear();
-    if (!Array.isArray(flatArr)) return;
-    for (let i = 0; i < flatArr.length - 1; i += 2) {
-      const idx = flatArr[i];
-      const val = flatArr[i + 1];
-      if (idx >= 0 && idx < this.tiles.length) {
-        this.tiles[idx] = val;
-        if (this.baseTiles[idx] !== val) {
-          this.diffs.set(idx, val);
+    if (Array.isArray(flatArr)) {
+      for (let i = 0; i < flatArr.length - 1; i += 2) {
+        const idx = flatArr[i];
+        const val = flatArr[i + 1];
+        if (idx >= 0 && idx < this.tiles.length) {
+          this.tiles[idx] = val;
+          if (this.baseTiles[idx] !== val) {
+            this.diffs.set(idx, val);
+          }
         }
       }
     }
+    // Always ensure cells directly underneath surface shops are intact foundations
+    this.restoreShopFoundations();
   }
 }

@@ -16,6 +16,7 @@ export const TILE = {
   GAS: 4,
   BEDROCK: 5,
   HELLSTONE: 6,
+  FOUNDATION: 7,
   // Minerals: 10..19
   IRONIUM: 10,
   BRONZIUM: 11,
@@ -546,6 +547,14 @@ export function isArtifactTile(t) {
 
 export function isSolidTile(t) {
   return t !== TILE.EMPTY;
+}
+
+export function isBuildingFoundation(col, row) {
+  if (row !== 0) return false;
+  for (const b of BUILDINGS) {
+    if (col >= b.colStart && col <= b.colEnd) return true;
+  }
+  return false;
 }
 
 export function formatMoney(n) {

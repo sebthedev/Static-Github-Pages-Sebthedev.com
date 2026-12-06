@@ -1,4 +1,4 @@
-const CACHE_NAME = 'motherload-pwa-v4';
+const CACHE_NAME = 'motherload-pwa-v5';
 
 const APP_SHELL = [
   './',

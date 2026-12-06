@@ -350,6 +350,25 @@ export class GameRenderer {
           continue;
         }
 
+        if (t === TILE.FOUNDATION) {
+          // Reinforced steel/concrete foundation slab beneath surface shops
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(px + 2, py + 2, TILE_SIZE - 4, 8);
+          ctx.strokeStyle = '#1e293b';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(px + 1, py + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+          // Concrete ribbing & rivets
+          ctx.fillStyle = '#1e293b';
+          ctx.fillRect(px + 4, py + 16, TILE_SIZE - 8, 4);
+          ctx.fillRect(px + 4, py + 28, TILE_SIZE - 8, 4);
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillRect(px + 5, py + 5, 3, 3);
+          ctx.fillRect(px + TILE_SIZE - 8, py + 5, 3, 3);
+          continue;
+        }
+
         if (t === TILE.BEDROCK) {
           ctx.fillStyle = '#1e293b';
           ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);

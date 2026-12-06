@@ -157,6 +157,12 @@ export class MotherloadGame {
       const p = saved.player || {};
       this.player.x = typeof p.x === 'number' ? p.x : 16.5 * TILE_SIZE;
       this.player.y = typeof p.y === 'number' ? p.y : -POD_HALF_H;
+      // If a saved pod happened to sit inside a newly restored shop foundation cell, lift safely onto the pad
+      const savedCol = Math.floor(this.player.x / TILE_SIZE);
+      const savedRow = Math.floor(this.player.y / TILE_SIZE);
+      if (savedRow === 0 && this.world.get(savedCol, 0) === TILE.FOUNDATION) {
+        this.player.y = -POD_HALF_H - 0.01;
+      }
       this.player.vx = 0;
       this.player.vy = 0;
       this.player.fuel = Math.min(this.getMaxFuel(), p.fuel ?? this.getMaxFuel());
@@ -600,6 +606,14 @@ export class MotherloadGame {
       }
       return;
     }
+    if (t === TILE.FOUNDATION) {
+      if (this.clankCooldown <= 0) {
+        this.sound.playClank();
+        this.spawnFloatingText(this.player.x, this.player.y - 26, 'Shop Foundation!', '#94a3b8');
+        this.clankCooldown = 0.8;
+      }
+      return;
+    }
     if (t === TILE.BEDROCK || t === TILE.HELLSTONE) {
       if (this.clankCooldown <= 0) {
         this.sound.playClank();
@@ -731,7 +745,7 @@ export class MotherloadGame {
       for (let dr = -1; dr <= 1; dr++) {
         for (let dc = -1; dc <= 1; dc++) {
           const tt = this.world.get(col + dc, row + dr);
-          if (tt !== TILE.BEDROCK && tt !== TILE.HELLSTONE) {
+          if (tt !== TILE.BEDROCK && tt !== TILE.HELLSTONE && tt !== TILE.FOUNDATION) {
             this.world.set(col + dc, row + dr, TILE.EMPTY);
           }
         }
@@ -826,7 +840,7 @@ export class MotherloadGame {
           const c = col + dc;
           if (r < 0 || r >= WORLD_ROWS || c < 0 || c >= WORLD_COLS) continue;
           const tt = this.world.get(c, r);
-          if (tt !== TILE.BEDROCK && tt !== TILE.HELLSTONE) {
+          if (tt !== TILE.BEDROCK && tt !== TILE.HELLSTONE && tt !== TILE.FOUNDATION) {
             this.world.set(c, r, TILE.EMPTY);
           }
         }
